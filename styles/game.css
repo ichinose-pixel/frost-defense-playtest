@@ -1458,3 +1458,361 @@ button:disabled{filter:saturate(.35);opacity:.58}
 
 /* Keep success messages above the action dock; preview and next target are distinct. */
 #toast{top:auto;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 215px);max-width:calc(100% - 32px);white-space:normal;text-align:center;z-index:29;font-size:14px;padding:9px 13px}#quickCycle{max-width:84px;min-width:58px;padding:4px 6px;font-size:11px;line-height:1.35}#quickDock{width:226px}
+
+/* The village warning keeps the hearth, player, and enemies clear. */
+#gameViewport[data-mode="village"][data-phase="night"] #waveBanner{top:24%;width:max-content;max-width:calc(100% - 38px);padding:5px 15px 7px;border-radius:8px;background:#102634e8;border:1px solid #b4d5e562;font-size:clamp(18px,5.6vw,24px);color:#f1f8ff;text-shadow:none}
+#gameViewport[data-mode="village"][data-phase="night"] #waveBanner div{font-size:clamp(11px,3.15vw,14px)!important;color:#bfe5f1!important}
+/* Storm edition. Night information floats over the scene without a rack of cards. */
+#gameViewport[data-art="storm"]{--stormGold:#ffd5a2;--stormInk:#101b29;--stormGlass:#101b2cdf;}
+#gameViewport[data-art="storm"] #playTools .brandMark{display:none}
+#gameViewport[data-art="storm"] #pauseBtn{height:44px;width:44px;border-radius:50%;background:#101b2bd9;border:1px solid #a7bdd451;color:#e3eaf6;font-size:17px}
+#gameViewport[data-art="storm"] #hud{left:15px;right:68px;gap:0;grid-template-columns:repeat(3,1fr);padding:5px 0 4px}
+#gameViewport[data-art="storm"] #hud .chip{border:0;background:none!important;box-shadow:none;color:#eef4ff;border-radius:0;min-height:0;padding:0 9px 5px;text-shadow:0 1px 4px #0b111dcc;gap:1px}
+#gameViewport[data-art="storm"] #hud .chip+.chip{border-left:1px solid #c8d9ea42}
+#gameViewport[data-art="storm"] #hud .chip small{font-size:10px;letter-spacing:.08em;color:#b6c7d9}
+#gameViewport[data-art="storm"] #hud .chip b{font-size:clamp(17px,5vw,21px);font-variant-numeric:tabular-nums;line-height:1.1}
+#gameViewport[data-art="storm"] #hud .chip em{font-size:10px}
+#gameViewport[data-art="storm"][data-phase="night"] #hud{padding:11px 0 0;background:transparent;box-shadow:none;top:calc(env(safe-area-inset-top) + 8px)}
+#gameViewport[data-art="storm"][data-phase="night"] #fuelChip b{color:var(--stormGold)}
+#gameViewport[data-art="storm"] #hud .meter{margin-top:4px;height:2px;border-radius:2px;background:#c7d9ea38}
+#gameViewport[data-art="storm"] #hud .meter #fuelMeter{background:#ffc87e}
+#gameViewport[data-art="storm"] #phaseBar{right:65px;left:auto;top:calc(env(safe-area-inset-top) + 67px);width:auto;min-width:76px;padding:2px 6px;background:none;border:0}
+#gameViewport[data-art="storm"] #phaseCaption{color:#eaf0fb;font-size:11px;font-variant-numeric:tabular-nums}
+#gameViewport[data-art="storm"] #phaseBar .phaseTrack{display:none}
+#gameViewport[data-art="storm"] #journey{top:calc(env(safe-area-inset-top) + 77px);left:15px;max-width:72%;padding:4px 0 4px 8px;border-radius:0;border:none;border-left:2px solid #fbc98a;background:none;color:#fbf3e2;text-shadow:0 1px 5px #090d17}
+#gameViewport[data-art="storm"] #journeyTitle{font-size:13px;letter-spacing:.06em}
+#gameViewport[data-art="storm"] #journeySub{font-size:10px;color:#bbc9d9;line-height:1.5}
+#gameViewport[data-art="storm"] #waypoint{background:#101c2fea;color:#ffe2bd;border:1px solid #f0be81a8;border-radius:3px;font-size:11px;min-height:18px}
+#gameViewport[data-art="storm"] #waveBanner{pointer-events:none;}
+#gameViewport[data-art="storm"][data-phase="night"] #waveBanner{top:22%;border:none;border-top:1px solid #7c91b370;border-bottom:1px solid #7c91b370;border-radius:0;background:#101b2bc7;letter-spacing:.13em;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;box-shadow:0 5px 37px #0a1528bd}
+#gameViewport[data-art="storm"] #toast{background:#111f32e8;color:#eef2f8;border:1px solid #a2b6c342;border-radius:4px}
+#gameViewport[data-art="storm"] #title .titleIdentity{filter:none;text-shadow:0 3px 20px #031020}
+#gameViewport[data-art="storm"] #title .titleTagline{letter-spacing:.24em;color:#d8e6f3}
+#gameViewport[data-art="storm"] #titleSceneCaption{color:#fbe8d4;text-shadow:0 2px 5px #161f30}
+#gameViewport[data-art="storm"] #dawnPanel{background:linear-gradient(180deg,transparent 48%,#0e1829ed 84%,#0b1726 100%)}
+#gameViewport[data-art="storm"] #dawnTitle{letter-spacing:.10em;color:#ffdfb1;font-family:"Hiragino Mincho ProN","Yu Mincho",serif}
+#gameViewport[data-art="storm"] #dawnSkip,#gameViewport[data-art="storm"] #startBtn{border-radius:5px}
+
+#gameViewport[data-art="storm"] #playTools{left:auto;right:13px;width:44px;z-index:32}
+#gameViewport[data-art="storm"] #hud .resource:not([style]) + .chip,
+#gameViewport[data-art="storm"] #hud .chip+.chip{border-left:0}
+#gameViewport[data-art="storm"] #phaseBar{border-radius:0;background:transparent;box-shadow:none}
+#gameViewport[data-art="storm"] #dawnTitle{font-size:clamp(20px,6vw,26px);letter-spacing:.028em;max-width:100%;text-wrap:balance}
+#gameViewport[data-art="storm"] #stormCard{position:absolute;z-index:8;top:calc(env(safe-area-inset-top) + 124px);left:15px;max-width:75%;display:grid;gap:4px;padding:7px 9px 7px 10px;border-bottom:1px solid #ffd39b69;border-top:1px solid #ffd39b30;background:linear-gradient(90deg,#111e34d9,#14294084);pointer-events:none;color:#e9f0fb}
+#gameViewport[data-art="storm"] #stormCard[hidden]{display:none}
+#gameViewport[data-art="storm"] #stormCard small{display:block;font-size:10px;color:#f9c27e;letter-spacing:.12em}
+#gameViewport[data-art="storm"] #stormCard strong{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:17px;color:#f9e5c9;letter-spacing:.07em}
+#gameViewport[data-art="storm"] #stormCard span{font-size:11px;color:#d5e3f1;line-height:1.35}
+#gameViewport[data-art="storm"][data-phase="night"] #stormCard{top:calc(env(safe-area-inset-top) + 117px);max-width:50%;padding:4px 6px;gap:0}
+#gameViewport[data-art="storm"][data-phase="night"] #stormCard strong{font-size:13px}
+
+#gameViewport[data-art="storm"] #combo{left:auto;right:15px;top:calc(env(safe-area-inset-top) + 110px);transform:none;background:#172336cf;color:#ffda9d;font-size:13px;padding:4px 7px;z-index:12;pointer-events:none}
+#gameViewport[data-art="storm"] #toast{bottom:calc(max(23px,env(safe-area-inset-bottom)) + 132px);max-width:78%}
+#gameViewport[data-art="storm"][data-phase="day"] #hud,
+#gameViewport[data-art="storm"][data-phase="night"] #hud{top:calc(env(safe-area-inset-top) + 10px);display:flex;align-items:flex-start;justify-content:stretch}
+#gameViewport[data-art="storm"][data-phase="day"] #hud.hidden,
+#gameViewport[data-art="storm"][data-phase="night"] #hud.hidden{display:none}
+#gameViewport[data-art="storm"][data-phase="day"] #hud .chip,
+#gameViewport[data-art="storm"][data-phase="night"] #hud .chip{margin:0;flex:1;min-width:0}
+#gameViewport[data-art="storm"] #phaseBar{top:52px;right:0}
+#gameViewport[data-art="storm"] #phaseCaption{background:#142235a1;border:1px solid #c4d9ef25;border-radius:3px;padding:2px 5px}
+#gameViewport[data-art="storm"][data-phase="day"] #journey{top:calc(env(safe-area-inset-top) + 67px);max-width:61%}
+#gameViewport[data-art="storm"][data-story-goal="true"] #journey{visibility:hidden}
+#gameViewport[data-art="storm"][data-phase="day"] #stormCard{top:calc(env(safe-area-inset-top) + 104px)}
+#gameViewport[data-art="storm"][data-phase="day"][data-story-goal="true"] #stormCard{top:calc(env(safe-area-inset-top) + 81px)}
+#gameViewport[data-art="storm"] #hud .resource .pict{display:none}
+#gameViewport[data-art="storm"] #woodLimit,
+#gameViewport[data-art="storm"] #coalLimit{font-size:8px;letter-spacing:0;opacity:.72;white-space:nowrap}
+#gameViewport[data-art="storm"] #dawnSkip:disabled{opacity:.55;cursor:wait}
+
+/* One day forecast; retain detailed night enemy cues. */
+#gameViewport[data-ridge-forecast="true"] #tacticsForecast{display:none}
+
+/* Actual assisted shot, kept legible when the source or target is beyond the camera. */
+#ridgeLock[hidden]{display:none}
+#ridgeLock{position:absolute;left:15px;top:max(calc(env(safe-area-inset-top) + 111px),var(--ridge-clearance,0px));z-index:9;pointer-events:none;
+ display:flex;align-items:center;gap:8px;padding:5px 9px 4px 7px;border:1px solid #b89967a8;border-radius:4px;
+ background:linear-gradient(110deg,#101c2df5,#18263aee);box-shadow:0 4px 14px #0b1429a8;color:#ffe6b6}
+#ridgeLock svg{flex:none;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ridgeLockLamp{stroke:#ffe0a0}.ridgeLockTower{stroke:#bdd7e8}.ridgeLockFoe{stroke:#dfc9fb}.ridgeLockPath{stroke:#dda861;stroke-dasharray:2 2}
+#ridgeLock b,#ridgeLock small{display:block;white-space:nowrap;line-height:1.25}
+#ridgeLock b{font-size:12px;letter-spacing:.06em}
+#ridgeLock small{color:#e6edf7;font-size:10px;margin-top:3px}
+
+/* Opening presentation: warm action in a cold field; no extra modal. */
+#gameViewport[data-art="storm"] #titleSceneCaption{font-size:clamp(13px,3.8vw,17px)!important;font-weight:800;letter-spacing:.06em;color:#f8d8a4!important;text-shadow:0 1px 4px #040d1a,0 3px 17px #040d1a}
+#gameViewport[data-art="storm"] #introCard[data-opening-raid="true"]{border-color:#f2a07c81;background:linear-gradient(88deg,#1b2336f5,#342029dc);box-shadow:0 6px 22px #10162680}
+#introCard[data-opening-raid="true"] #introNumber{color:#ffbc91}
+
+#gameViewport[data-art="storm"] #title:not([data-saved="true"]) #dailyStart{background:#102b42b8;border:1px solid #82b2cd70;box-shadow:none;color:#d2e8f3;font-size:13px;min-height:42px}
+#gameViewport[data-art="storm"] #title:not([data-saved="true"]) #titleSceneCaption{display:block;bottom:193px}
+@media(max-height:650px){#gameViewport[data-art="storm"] #title:not([data-saved="true"]) #titleSceneCaption{bottom:166px}}
+
+/* Paint the actual title scene, not a static illustration. */
+#gameViewport[data-art="storm"] #title .titleIdentity{top:max(30px,env(safe-area-inset-top));transform:rotate(-2deg);filter:none;}
+#gameViewport[data-art="storm"] #title h1{font-size:clamp(46px,13.2vw,66px);text-shadow:0 2px 0 #41606c,0 6px 16px #010b17;}
+#gameViewport[data-art="storm"] #title .titleTagline{color:#c4d9de;letter-spacing:.21em;}
+#gameViewport[data-art="storm"] #title:not([data-saved="true"]) #startBtn{background:linear-gradient(128deg,#d28349,#a7462d 78%);border-color:#f5ba73;box-shadow:0 4px 12px #080e17a8,inset 0 1px 2px #ffcf905e;}
+#gameViewport[data-art="storm"] #title:not([data-saved="true"]) #titleSceneCaption{bottom:183px;text-shadow:0 2px 3px #0a121a,0 5px 24px #060a12;}
+@media(max-height:650px){#gameViewport[data-art="storm"] #title .titleIdentity{top:max(20px,env(safe-area-inset-top));}#gameViewport[data-art="storm"] #title:not([data-saved="true"]) #titleSceneCaption{bottom:160px;}}
+@media(min-aspect-ratio:6/5){#gameViewport[data-art="storm"] #title h1{font-size:clamp(30px,5.8vw,48px)}}
+
+/* First cold flank: keep both existing actions readable, no new panel. */
+#gameViewport[data-opening-choice=true] #journeySub { display:block!important; margin-top:1px; font-size:11px; color:#d7e6ed; opacity:.96; white-space:normal; }
+
+/* One persistent daylight forecast for the first actual gate-breaking route. */
+#gameViewport[data-north-watch="true"] #journey {background:linear-gradient(90deg,#142935dd,#14293525)!important;padding:5px 10px!important;}
+#gameViewport[data-north-watch="true"] #journeySub {display:block!important;font-size:11px;color:#ebbf88;}
+
+/* Survey only: clock pauses while this day-only atlas is open. */
+#routeChoices .routeMenu.fieldAtlasMenu{width:min(345px,calc(100vw - 24px));max-height:min(70dvh,560px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;bottom:56px;align-content:start;gap:7px;padding:12px;background:#102832f7;border:1px solid #81aba5;color:#f6f1dc;box-shadow:0 13px 36px #07151abf}
+#routeChoices .routeMenu.fieldAtlasMenu>.fieldAtlas{grid-column:1/-1;min-width:0}
+.atlasHead{display:flex;align-items:center;justify-content:space-between;gap:8px}.atlasHead small{color:#b6d4ce;font-size:11px;font-weight:700}.atlasHead h2{font-size:20px;line-height:1.15;margin:2px 0 7px}.atlasFrozen{font-size:11px;font-weight:700;color:#a4ded4;border:1px solid #61998c;border-radius:10px;padding:5px 6px;white-space:nowrap}
+.atlasWarning{font-size:12px;margin:0 0 7px;padding:5px 8px;border-left:3px solid #ff967b;background:#59383261;display:flex;gap:9px}.atlasWarning b{color:#ffd2bb}.atlasWarning span{color:#f4e9d3}
+.atlasDiagram{display:block;width:100%;height:min(42vw,160px);border-radius:9px;background:#214450}.atlasSnow{fill:#2a515d}.atlasDiagram pattern path{stroke:#b5cebd28;fill:none}.atlasRidge{fill:#173943}.atlasCore{fill:#edd38d32;stroke:#e9cb89;stroke-width:1;stroke-dasharray:3 2}.atlasPath{stroke:#adbbb36c;stroke-width:1.3;stroke-dasharray:3 3}.atlasPath.held{stroke:#98d8b9;stroke-dasharray:none}.atlasSector{fill:#a1b4a53c;stroke:#88a4a5;stroke-width:.8}.atlasSector.available{fill:#629b9f64;stroke:#cde2d2}.atlasSector.held{fill:#68b59662;stroke:#b1efd2}.atlasPin circle:first-of-type{fill:#112c3d;stroke:#b9c9c9;stroke-width:1.2}.atlasPin circle:last-of-type{fill:#c3c8c5}.atlasPin.held circle:last-of-type{fill:#76e5b4}.atlasPin.open circle:last-of-type{fill:#a6ece9}.atlasPin.locked{opacity:.6}.atlasPin.post{opacity:.65}.atlasPin.camp circle:last-of-type{fill:#ffd38e}.atlasPin.you circle:first-of-type{stroke:#8bf4ff}.atlasPin.you circle:last-of-type{fill:#8bf4ff}.atlasRaid{stroke:#ff967b;stroke-width:2;stroke-dasharray:4 3;fill:none}.atlasNorth path{fill:none;stroke:#d0e5e0;stroke-width:1.2}.atlasNorth text{font-size:11px;text-anchor:middle;fill:#edf6ef}
+.atlasLegend{display:flex;gap:11px;font-size:11px;color:#d7e6df;margin:7px 0}.atlasLegend span{display:flex;align-items:center;gap:3px}.atlasLegend i{display:block;width:7px;height:7px;border-radius:50%;background:#8bf4ff}.atlasLegend span:nth-child(2) i{background:#ffd38e}.atlasLegend span:nth-child(3) i{background:#ff967b}.atlasDistricts{list-style:none;padding:0;margin:0;display:grid;gap:3px}.atlasDistricts li{padding:4px 6px;background:#36576060;border-radius:5px;display:grid;grid-template-columns:auto 1fr;gap:2px 7px;line-height:1.3;font-size:12px}.atlasDistricts li b{align-self:center}.atlasDistricts li span{justify-self:end;color:#abc9c9;font-size:10px}.atlasDistricts li span[data-state=held]{color:#a5f0c9}.atlasDistricts li span[data-state=open]{color:#ffe1ac}.atlasDistricts li small{grid-column:1/-1;color:#c5dedb;white-space:normal}.atlasAside{font-weight:700;color:#cde0d9;font-size:11px;margin:7px 0 0}
+@media(max-height:720px){#routeChoices .routeMenu.fieldAtlasMenu{max-height:calc(100dvh - 128px - env(safe-area-inset-top) - env(safe-area-inset-bottom));gap:5px}.atlasDiagram{height:125px}}
+
+
+/* Only the button that places the first real tower is highlighted. */
+#gameViewport[data-onboarding="build"] #quickAction:not(:disabled){outline:2px solid #fff0b8;outline-offset:3px}
+#gameViewport[data-intro="true"][data-art="storm"] #waypoint{font-size:15px;line-height:1.3;padding:5px 9px}
+/* B8: Hearth expedition interface. Frame follows safe insets; field remains uncluttered. */
+.frostSymbols{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
+#gameViewport[data-art="storm"]{
+ --field-edge:max(12px,env(safe-area-inset-left),env(safe-area-inset-right));
+ --field-bottom:max(13px,env(safe-area-inset-bottom));
+ --field-top:max(10px,env(safe-area-inset-top));
+ --frost-ink:#e9f3f3;--ember-ink:#f8d59d;--frost-line:#819c9d6e;
+}
+#gameViewport[data-art="storm"] #playTools{top:var(--field-top);right:var(--field-edge);width:48px}
+#gameViewport[data-art="storm"] #pauseBtn{display:grid;place-items:center;width:48px;height:46px;background:#14262dee;border:1px solid #91aeb182;border-radius:12px;box-shadow:0 4px 11px #101c2c55,inset 0 1px #efffff1a;}
+#pauseBtn svg{width:25px;height:25px;display:block}
+#lessonStatus{position:absolute;z-index:21;left:var(--field-edge);right:calc(var(--field-edge) + 58px);top:var(--field-top);height:46px;display:flex;align-items:center;gap:5px;padding:0 12px;border:1px solid var(--frost-line);border-radius:12px;background:#12252eea;color:var(--frost-ink);font:700 14px/1 system-ui,sans-serif;pointer-events:none;box-shadow:0 4px 11px #101c2c45,inset 0 1px #efffff19}
+#lessonStatus[hidden]{display:none}
+#lessonStatus svg{width:22px;height:22px;flex:none}
+#lessonStatus>span:not(.lessonWood){font-size:12px;color:#bed0d2}
+.lessonWood{display:flex;align-items:center;gap:4px;margin-left:auto;padding-left:8px;border-left:1px solid #819c9d50}
+.lessonWood b,#lessonCount{font-family:Arial,sans-serif;font-variant-numeric:tabular-nums}
+#gameViewport[data-art="storm"] #introCard{
+ --lesson-border:#92b1ad9e;--lesson-fill:#192f39;--lesson-accent:#edc795;
+ position:absolute;top:auto;bottom:var(--field-bottom);left:var(--field-edge);right:var(--field-edge);max-width:none;min-height:111px;
+ padding:12px 13px 13px;border:1px solid var(--lesson-border);border-top-color:#c1dbd8a0;border-radius:15px;
+ color:#edf3ee;background:linear-gradient(175deg,#27444a,var(--lesson-fill) 54%);box-shadow:0 8px 24px #0d202c85,inset 0 1px #ecf9e723;
+}
+#introCard .lessonHead{display:flex;align-items:center;gap:6px;padding:0 1px 8px;margin-bottom:10px;border-bottom:1px solid #a5c6bf48}
+#introCard #introNumber{display:block;margin:0;font:800 12px/1.3 system-ui,sans-serif;letter-spacing:.05em;color:var(--lesson-accent,#ffd897)}
+.lessonFlame{width:16px;height:16px;flex:none}
+.lessonSteps{margin-left:auto}
+#lessonSteps{display:flex;align-items:center;gap:5px;margin-left:auto}
+#lessonSteps i{width:16px;height:4px;border-radius:3px;background:#7c9ca057}
+#introCard[data-step="1"] #lessonSteps i:nth-child(1),#introCard[data-step="2"] #lessonSteps i:nth-child(2),#introCard[data-step="3"] #lessonSteps i:nth-child(3){background:#f8cc90;box-shadow:0 0 8px #f8be594f}
+#introCard[data-step="2"] #lessonSteps i:nth-child(1),#introCard[data-step="3"] #lessonSteps i:nth-child(-n+2){background:#9accbf}
+#introCard[data-step="4"] #lessonSteps{display:none}
+#lessonCount{margin-left:auto;font-size:16px;color:#ffd9aa}
+.lessonBody{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:10px}
+.lessonGlyph{display:grid;place-items:center;width:48px;height:48px;border-radius:10px;background:#111f29b0;border:1px solid #9dc6bb59;box-shadow:inset 0 2px 6px #09172266}
+.lessonGlyph svg{width:33px;height:33px}
+#introCard #introTitle{display:block;font-size:clamp(17px,5.1vw,22px);line-height:1.25;letter-spacing:.01em;overflow-wrap:anywhere}
+#introCard #introHelp{font-size:clamp(12px,3.3vw,14px);line-height:1.5;color:#ccdedc;margin:4px 0 0;overflow-wrap:anywhere}
+#gameViewport[data-art="storm"][data-onboarding="warning"] #introCard{--lesson-fill:#332838;--lesson-border:#e0ab9290;--lesson-accent:#ffd097;border-top-color:#efb59dba;background:linear-gradient(150deg,#554047,var(--lesson-fill) 52%)}
+#gameViewport[data-art="storm"][data-onboarding="warning"] :is(#journey,#quickDock){visibility:hidden}
+#gameViewport[data-art="storm"][data-onboarding="warning"] #introHelp{color:#f2d9d3}
+#gameViewport[data-art="storm"][data-onboarding="build"] .lessonCopy{padding-right:84px}
+#gameViewport[data-art="storm"][data-onboarding="build"] #introHelp{color:#f4d4a6;font-variant-numeric:tabular-nums}
+#gameViewport[data-art="storm"][data-onboarding="build"] #quickDock{width:auto;right:calc(var(--field-edge) + 13px);bottom:calc(var(--field-bottom) + 14px);}
+#gameViewport[data-art="storm"][data-onboarding="build"] #quickSummary{display:none}
+#gameViewport[data-art="storm"][data-onboarding="build"] #quickAction{width:72px;height:47px;outline:none;border-radius:9px;border:1px solid #fbdea9;background:linear-gradient(#ffe2ad,#dca568);box-shadow:0 3px 0 #815539,0 5px 10px #13212a66;flex-direction:row;gap:4px;pointer-events:auto}
+#gameViewport[data-art="storm"][data-onboarding="build"] #quickAction b{font-size:15px;line-height:1}
+#gameViewport[data-art="storm"][data-onboarding="build"] #quickAction span{font-size:14px}
+#gameViewport[data-art="storm"][data-onboarding="build"] #quickAction:active{transform:translateY(2px);box-shadow:0 1px 0 #815539}
+#gameViewport[data-art="storm"][data-intro="true"] :is(#harvestCue,#groundLabels){display:none!important}
+#gameViewport[data-art="storm"] #waypoint[data-lesson-pin]{display:grid;place-items:center;width:36px;height:36px;padding:0;border-radius:9px;border:1px solid #f7d7aa;background:#182d37f0;box-shadow:0 2px 6px #1a292967;transform:translate(-50%,-50%);z-index:9}
+#gameViewport[data-art="storm"] #waypoint[data-lesson-pin][hidden]{display:none}
+#waypoint[data-lesson-pin] svg{width:25px;height:25px;display:block}
+#waypoint[data-lesson-pin] i{position:absolute;width:7px;height:7px;bottom:-4px;left:calc(50% - 4px);transform:rotate(45deg);border:solid #f7d7aa;border-width:0 1px 1px 0;background:#182d37}
+#waypoint[data-lesson-pin][data-boundary="true"] i{width:0;height:0;left:calc(50% - 5px);bottom:calc(50% - 6px);border:6px solid transparent;border-top-color:#ffd097;background:none;transform:rotate(var(--pin-angle)) translateY(-27px)}
+#gameViewport[data-art="storm"] #groundLabels{pointer-events:none}
+#gameViewport[data-art="storm"]:is([data-phase="day"],[data-phase="night"]) #hud:not(.hidden){
+ top:var(--field-top);left:var(--field-edge);right:calc(var(--field-edge) + 58px);
+ border:1px solid #8ca5ab75;border-radius:12px;padding:6px 4px 5px;background:#132632ed;box-shadow:0 4px 13px #07131a5e;
+}
+#gameViewport[data-art="storm"][data-phase="night"] #hud:not(.hidden){background:#17232deb;border-color:#b79a7c79}
+#gameViewport[data-art="storm"] #hud .chip{padding:0 4px 2px}
+#gameViewport[data-art="storm"] #hud .chip small{font-size:9px;letter-spacing:0;white-space:nowrap}
+#gameViewport[data-art="storm"] #hud .chip b{font-family:Arial,system-ui,sans-serif;font-size:clamp(13px,4vw,17px);white-space:nowrap}
+#gameViewport[data-art="storm"] #hud .chip b>em{font-size:8px}
+#gameViewport[data-art="storm"] #hud .meter{height:3px;margin-top:3px}
+#gameViewport[data-art="storm"][data-phase="night"] #waveBanner{width:min(355px,calc(100% - 2 * var(--field-edge)));border:1px solid #dc9b79a8;border-radius:11px;background:linear-gradient(155deg,#5b4145ef,#2b2636f2);box-shadow:0 7px 20px #0c1725ab}
+#gameViewport[data-art="storm"] #pausePanel:not(.hidden){background:radial-gradient(ellipse at 50% 40%,#2a515bb0,#0c1a29f3 78%);backdrop-filter:blur(4px);padding:calc(var(--field-top) + 10px) var(--field-edge) calc(var(--field-bottom) + 10px);gap:12px}
+#gameViewport[data-art="storm"] #pausePanel .eyebrow{color:#efcb98;letter-spacing:.16em}
+#gameViewport[data-art="storm"] #pausePanel .settingsGrid{width:min(360px,100%);background:#142732c9;border:1px solid #a0bdbe70;border-radius:12px;padding:14px;gap:10px}
+#gameViewport[data-art="storm"] #pausePanel .settingsGrid label{font-size:14px}
+#gameViewport[data-art="storm"] #pausePanel .btn{width:min(360px,100%);min-height:49px;border-radius:11px;font-size:18px}
+#gameViewport[data-art="storm"] #pausePanel .campRules{font-size:12px}
+#gameViewport[data-art="storm"] #pausePanel[data-learning="true"] .campRules{display:none}
+@media(max-width:355px){
+ #gameViewport[data-art="storm"] #introCard{padding:10px 11px;min-height:102px}
+ .lessonBody{grid-template-columns:38px minmax(0,1fr);gap:8px}
+ .lessonGlyph{width:38px;height:38px;border-radius:8px}
+ .lessonGlyph svg{width:28px;height:28px}
+ #gameViewport[data-art="storm"] #hud .chip b>em{display:none}
+ #gameViewport[data-art="storm"] #pausePanel .settingsGrid label{font-size:13px}
+}
+
+/* The lesson owns the approach countdown: don't repeat it in the normal HUD. */
+#gameViewport[data-art="storm"][data-onboarding="warning"] :is(#phaseBar,#groundLabels){display:none!important}
+
+/* B9: place controls inside the safe rectangle, not on its boundary. */
+#gameViewport[data-art="storm"]{
+ --field-edge:calc(15px + max(env(safe-area-inset-left),env(safe-area-inset-right),var(--mock-edge,0px)));
+ --field-bottom:calc(24px + max(env(safe-area-inset-bottom),var(--mock-bottom,0px)));
+ --field-top:calc(18px + max(env(safe-area-inset-top),var(--mock-top,0px)));
+}
+#gameViewport[data-art="storm"] #introCard{box-shadow:0 10px 26px #101f3280,inset 0 1px #ecf9e72a}
+#gameViewport[data-art="storm"] #title{
+ padding:0 var(--field-edge) var(--field-bottom);
+ background:linear-gradient(180deg,#0c263250,transparent 32%,transparent 47%,#102334ce 70%,#0e202c 95%);
+}
+#gameViewport[data-art="storm"] #title .titleIdentity{top:calc(var(--field-top) + 9px)}
+#gameViewport[data-art="storm"] #title .titleActions{max-width:360px;gap:8px}
+#gameViewport[data-art="storm"] #title #titleSceneCaption{
+ position:static;display:flex!important;min-height:34px;align-items:center;justify-content:center;gap:6px;
+ font-size:14px!important;letter-spacing:.018em;line-height:1.35;text-shadow:none;border-radius:9px;
+ border:1px solid #a7b9a765;color:#f8d59d!important;background:#122732ed;padding:6px 8px;
+}
+#titleSceneCaption svg{width:17px;height:17px;flex:none}
+#gameViewport[data-art="storm"] #title #resumeDetail{margin:0;text-align:center;background:#1b3643ed;border:1px solid #b1ccc359;border-radius:9px;padding:8px;color:#e4f1ed}
+#gameViewport[data-art="storm"] #title .btn{transform:none;min-height:51px;margin:0;padding:9px 13px;border-radius:11px;box-shadow:0 3px #78583a;font-size:17px}
+#gameViewport[data-art="storm"] #title .btn:active{transform:translateY(2px);box-shadow:0 1px #78583a}
+#gameViewport[data-art="storm"] #title #dailyStart,
+#gameViewport[data-art="storm"] #title[data-saved="true"] #startBtn{color:#e0eeeb;background:#1b3442ec;border:1px solid #94b2b870;box-shadow:none;font-size:14px;min-height:46px}
+#gameViewport[data-art="storm"] #titleChapters{margin:0;background:#1b3442ec;border:1px solid #94b2b870;border-radius:11px}
+#gameViewport[data-art="storm"] #titleChapters summary{color:#e0eeeb;min-height:44px;font-size:14px}
+#gameViewport[data-art="storm"] #titleChapters[open]{left:0;right:0;background:#172f3d;max-height:min(50dvh,380px)}
+#gameViewport[data-art="storm"] #newRunConfirm{left:0;right:0;background:#172d39;border-color:#a7bbc17d}
+#gameViewport[data-art="storm"] #newRunConfirm button{background:#e2bb81;color:#192f37;font-weight:800}
+#gameViewport[data-art="storm"] #newRunConfirm #newRunCancel{color:#e8f2ed}
+#gameViewport[data-art="storm"] #title #campaignNote{margin:2px 0;color:#b2c7cd}
+#gameViewport[data-art="storm"] #pausePanel:not(.hidden){
+ padding:calc(var(--field-top) + 5px) var(--field-edge) calc(var(--field-bottom) + 4px);
+}
+#gameViewport[data-art="storm"] :is(#pausePanel,#gameover,#upgrade):not(.hidden){box-sizing:border-box;overflow:auto;overscroll-behavior:contain}
+#gameViewport[data-art="storm"] #pausePanel .secondaryBtn{min-height:48px;border-radius:10px}
+#gameViewport[data-art="storm"]:not([data-onboarding="build"]) #quickDock{bottom:var(--field-bottom);right:var(--field-edge)}
+#gameViewport[data-art="storm"] :is(#equipmentPanel,#dailyPanel,#expeditionPanel){max-width:calc(100% - 2 * var(--field-edge));max-height:calc(100dvh - var(--field-top) - var(--field-bottom))}
+#gameViewport[data-art="storm"] :is(#equipmentPanel,#expeditionPanel) button{min-height:44px}
+#gameViewport[data-art="storm"] #upgrade:not(.hidden){padding:var(--field-top) var(--field-edge) var(--field-bottom)}
+#gameViewport[data-art="storm"] #upgradeCards button{border-radius:12px;min-height:60px}
+#gameViewport[data-art="storm"] #gameover.victoryResult{padding:var(--field-top) var(--field-edge) var(--field-bottom)}
+#gameViewport[data-art="storm"] #dawnPanel{
+ box-sizing:border-box;padding:var(--field-top) var(--field-edge) var(--field-bottom);
+ background:linear-gradient(transparent 33%,#13242e82 61%,#111e29ed 91%);
+}
+.dawnVignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 38%,#f8bf7035,transparent 58%);opacity:0;transition:opacity 1.3s}
+#dawnPanel[data-beat="clear"] .dawnVignette{opacity:1}
+.dawnCard{position:relative;width:min(100%,390px);display:grid;justify-items:center;gap:8px;padding:12px;
+ border:1px solid #acb7a38c;border-top-color:#f5cc8aae;border-radius:15px;
+ color:#e9f2e9;background:linear-gradient(148deg,#493f40,#21363d 52%,#192c38);
+ box-shadow:0 10px 36px #10162298,inset 0 1px #ffe2c62a;}
+.dawnSeal{display:grid;place-items:center;width:53px;height:53px;border-radius:15px;
+ background:#2b2e34;border:1px solid #f2be79;box-shadow:0 0 22px #f4b46962,inset 0 1px #fff0ce37;transform:rotate(8deg);}
+.dawnSeal svg{width:38px;height:38px;transform:rotate(-8deg)}
+#gameViewport[data-art="storm"] #dawnNight{font:800 11px/1.4 system-ui,sans-serif;letter-spacing:.14em;color:#f3cf95;margin-top:2px}
+#gameViewport[data-art="storm"] #dawnTitle{margin:0;font:900 clamp(19px,5.5vw,26px)/1.25 system-ui,sans-serif;letter-spacing:.025em;color:#ffe5b9;text-wrap:balance}
+#dawnPanel #dawnStats{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:3px 0 0}
+#dawnPanel #dawnStats[hidden]{display:none}
+#dawnStats>div{background:#13242fe8;border:1px solid #a8c3bc53;border-radius:7px;display:grid;gap:3px;padding:6px 3px;color:#eef4ed}
+#dawnStats span{font-size:10px;color:#c5d8d3;overflow-wrap:anywhere}
+#dawnStats b{font:800 clamp(16px,5vw,22px)/1.16 Arial,sans-serif;font-variant-numeric:tabular-nums}
+#gameViewport[data-art="storm"] #dawnDetail{margin:1px 0;color:#d7e5df;font-size:13px;line-height:1.4}
+#gameViewport[data-art="storm"] #dawnSkip{
+ width:100%;margin:0;min-height:47px;background:linear-gradient(#ffe0aa,#d7a465);color:#203039;
+ border:1px solid #ffe6b5;border-radius:9px;font-size:15px;font-weight:850;box-shadow:0 3px #815639;
+}
+#dawnPanel[data-beat="quiet"] .dawnCard{opacity:0;transform:translateY(12px)}
+#dawnPanel[data-beat="clear"] .dawnCard{opacity:1;transform:none;transition:opacity .36s ease-out,transform .36s ease-out}
+@media(prefers-reduced-motion:reduce){#dawnPanel .dawnCard,#dawnPanel .dawnVignette{transition:none!important}}
+#gameViewport[data-motion="false"] #dawnPanel :is(.dawnCard,.dawnVignette){transition:none}
+@media(max-width:355px){
+ #gameViewport[data-art="storm"] #introCard #introNumber{font-size:11px}
+ #gameViewport[data-art="storm"] #title .titleActions{gap:6px}
+ #gameViewport[data-art="storm"] #title h1{font-size:clamp(37px,12.4vw,44px)}
+ #gameViewport[data-art="storm"] #title #campaignNote{font-size:10px}
+ .dawnCard{padding:10px;gap:6px}
+}
+
+#gameViewport[data-art="storm"] #gameover.victoryResult #goTitle{
+ font:900 clamp(21px,6vw,30px)/1.25 system-ui,sans-serif;letter-spacing:.03em;color:#ffe1ae;text-shadow:0 3px 14px #291b24;
+}
+#gameViewport[data-art="storm"] #gameover.victoryResult #goStat{
+ border:1px solid #b6c5aa70;background:#203541e8;border-radius:10px;padding:11px 13px;font-weight:700;color:#e7f2e9;
+}
+#gameViewport[data-art="storm"] #gameover.victoryResult #retryBtn{
+ border:1px solid #ffe6b5;background:linear-gradient(#ffe0aa,#d7a465);color:#203039;border-radius:10px;min-height:48px;
+}
+
+/* First clear only: the earned stats land in a short, non-flashing cadence. */
+#gameViewport[data-art="storm"]:has(#dawnPanel:not([hidden])) #playTools,
+#gameViewport[data-art="storm"]:has(#upgrade:not(.hidden)) #playTools{visibility:hidden;pointer-events:none}
+#gameViewport:not([data-motion="false"]) #dawnPanel[data-first="true"][data-beat="clear"] .dawnSeal{animation:dawnMedal .65s cubic-bezier(.21,.71,.25,1) both}
+#gameViewport:not([data-motion="false"]) #dawnPanel[data-first="true"][data-beat="clear"] #dawnStats>div{animation:dawnEarned .35s ease-out both}
+#gameViewport:not([data-motion="false"]) #dawnPanel[data-first="true"][data-beat="clear"] #dawnStats>div:nth-child(1){animation-delay:.17s}
+#gameViewport:not([data-motion="false"]) #dawnPanel[data-first="true"][data-beat="clear"] #dawnStats>div:nth-child(2){animation-delay:.26s}
+#gameViewport:not([data-motion="false"]) #dawnPanel[data-first="true"][data-beat="clear"] #dawnStats>div:nth-child(3){animation-delay:.35s}
+@keyframes dawnMedal{from{transform:translateY(8px) rotate(-9deg) scale(.84);box-shadow:0 0 38px #f4b46980}to{transform:translateY(0) rotate(8deg) scale(1);box-shadow:0 0 22px #f4b46962}}
+@keyframes dawnEarned{from{opacity:.2;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#dawnPanel :is(.dawnSeal,#dawnStats>div){animation:none!important}}
+
+/* Freeze field callouts behind the result, including the final enemy's resource receipt. */
+#gameViewport:has(#dawnPanel:not([hidden])) :is(.worldPop,#harvestCue,#groundLabels,#quickDock,#toast,#waveBanner){display:none!important}
+
+/* B10 identity and the two distinct defense measures. */
+#titleWordmark{display:block;width:min(94%,365px);height:auto;margin:auto;overflow:visible;filter:drop-shadow(0 5px 9px #06151e92)}
+#gameViewport[data-art="storm"] #title .titleIdentity{transform:none}
+#gameViewport[data-art="storm"] #title .titleIdentity h1>span{display:none}
+#gameViewport[data-art="storm"] #title .titleTagline{font-size:clamp(10px,3vw,12px);letter-spacing:.16em;margin-bottom:5px}
+#gameViewport[data-art="storm"] :is(#pausePanel h1,#upgrade h1,#dawnTitle){font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;font-weight:900;letter-spacing:.045em}
+#conditionHUD{display:none}
+#gameViewport[data-art="storm"][data-condition="true"] #conditionHUD:not([hidden]){
+ position:absolute;z-index:22;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+ top:var(--field-top);left:var(--field-edge);right:calc(var(--field-edge) + 58px);
+ color:#f7f8ee;pointer-events:none;
+}
+#gameViewport[data-art="storm"][data-condition="true"] #hud:not(.hidden){top:calc(var(--field-top) + 80px);padding:4px 4px 2px}
+#gameViewport[data-art="storm"][data-condition="true"] #hud :is(#fuelChip,#baseChip){display:none!important}
+#gameViewport[data-art="storm"][data-condition="true"] #hud #phaseBar{top:40px}
+#gameViewport[data-art="storm"][data-condition="true"] #journey{top:calc(var(--field-top) + 147px)}
+#gameViewport[data-art="storm"][data-condition="true"] #stormCard{top:calc(var(--field-top) + 180px)}
+#gameViewport[data-art="storm"][data-condition="true"][data-phase="night"] #waveBanner{top:max(31%,calc(var(--field-top) + 183px))}
+#gameViewport[data-art="storm"][data-condition="true"] #bossPanel{top:calc(var(--field-top) + 165px)}
+.conditionCell{--accent:#ffce81;--memory:#bd8157;--surface:#2f3036;min-width:0;height:71px;position:relative;border:1px solid #e2b8818a;border-radius:10px;
+ padding:5px 6px 8px 25px;background:linear-gradient(150deg,var(--surface),#14252f 78%);box-shadow:0 4px 12px #0b192b72,inset 0 1px #efffff19;text-align:left}
+.conditionCell[data-kind=camp]{--accent:#a9e2d9;--memory:#de796a;--surface:#223b43;border-color:#a5dcd39c}
+.conditionCell>svg{position:absolute;left:4px;top:7px;width:18px;height:18px}
+.conditionFace{white-space:nowrap}
+.conditionFace>span{display:block;font-size:10px;line-height:1.2;font-weight:800;color:#e5ede8}
+.conditionFace b{font:900 clamp(22px,6.2vw,29px)/1.03 Arial,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.015em;color:var(--accent)}
+.conditionFace b small{font-size:10px;color:#ecf1e8;letter-spacing:0}
+.conditionRail{position:absolute;left:6px;right:6px;bottom:6px;height:6px;border-radius:3px;overflow:hidden;background:#080e19a8}
+.conditionRail>i{position:absolute;top:0;bottom:0;left:0;background:var(--memory);width:var(--tail,100%);border-radius:3px}
+.conditionRail>i+i{background:var(--accent);width:var(--level,100%)}
+.conditionLoss,.conditionState{position:absolute;bottom:15px;font-size:9px;font-weight:900;line-height:1;color:#ffdab5}
+.conditionLoss{right:7px;font-family:Arial,sans-serif;color:#ffd0ad}
+.conditionState{left:7px;white-space:nowrap}
+.conditionCell[data-low=true]{border-color:#ff946c;--accent:#ffb68a;}
+.conditionCell[data-kind=camp][data-low=true]{--accent:#ff9d96;}
+.conditionCell[data-hit=true]{box-shadow:0 0 0 1px var(--accent),0 0 11px #fa9d566b,inset 0 1px #fff4d35e}
+.conditionCell[data-kind=camp][data-hit=true]{border-color:#ff988b;--accent:#ffb0a6;box-shadow:0 0 0 1px #fa8c78,0 0 13px #fb786e70}
+#gameViewport:not([data-motion="false"]) .conditionCell[data-hit=true] .conditionLoss{animation:conditionImpact .25s ease-out both}
+@keyframes conditionImpact{from{transform:translateY(3px);opacity:.2}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.conditionCell .conditionLoss{animation:none!important}}
+@media(max-width:355px){
+ .conditionCell{padding-left:21px;padding-right:3px}
+ .conditionCell>svg{left:3px;top:8px;width:15px;height:15px}
+ .conditionFace>span{font-size:9px}
+ .conditionFace b{font-size:24px}
+ .conditionFace b small{font-size:8px}
+ .conditionLoss,.conditionState{font-size:8px}
+}
+

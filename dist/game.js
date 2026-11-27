@@ -464,6 +464,7 @@ function blockAt(x, y, z) {
 
 function buildTerrain() {
   buildRegionTerrain();
+  buildBasinOuterFloor();
   terrainSeed=journey?.seed||dailyRun?.seed||((Date.now()>>>0)||1);
   blocks.clear();
   turretObjs.forEach((g) => disposeObject(g));
@@ -485,16 +486,17 @@ function buildTerrain() {
         blocks.set(key(x,0,z),{t:'snow',hp:0});
       }
     }
+  const basin=openBasinMode(), grove=basin?28:23;
   let placed = 0,
     guard = 0;
   while (placed < 42 && guard++ < 2200) {
-    const x = ((terrainRandom() * 2 - 1) * (23)) | 0,
-      z = ((terrainRandom() * 2 - 1) * (23)) | 0;
-    if (Math.max(Math.abs(x), Math.abs(z)) < 6 || isReservedBuildArea(x, z) || regionCollision(x,z))
+    const x = ((terrainRandom() * 2 - 1) * grove) | 0,
+      z = ((terrainRandom() * 2 - 1) * grove) | 0;
+    if (Math.max(Math.abs(x), Math.abs(z)) < (basin?8:6) || isReservedBuildArea(x, z) || regionCollision(x,z))
       continue;
     if (Math.abs(x) <= 4 && z >= 2 && z <= 11) continue;
     if (!stageResourceZone("tree", x, z)) continue;
-    if([...blocks].some(([k,b])=>{if(b.t!=='wood')return false;const [ox,y,oz]=k.split(',').map(Number);return y===1&&Math.hypot(x-ox,z-oz)<3.2;}))continue;
+    if([...blocks].some(([k,b])=>{if(b.t!=='wood')return false;const [ox,y,oz]=k.split(',').map(Number);return y===1&&Math.hypot(x-ox,z-oz)<(basin?4.15:3.2);}))continue;
     let ok = true;
     for (let y = 1; y <= 5; y++)
       if (blockAt(x, y, z)) {
@@ -524,10 +526,10 @@ function buildTerrain() {
   placed = 0;
   guard = 0;
   while (placed < 22 && guard++ < 1400) {
-    const x = ((terrainRandom() * 2 - 1) * (23)) | 0,
-      z = ((terrainRandom() * 2 - 1) * (23)) | 0;
+    const x = ((terrainRandom() * 2 - 1) * grove) | 0,
+      z = ((terrainRandom() * 2 - 1) * grove) | 0;
     if (
-      Math.max(Math.abs(x), Math.abs(z)) < 6 ||
+      Math.max(Math.abs(x), Math.abs(z)) < (basin?8:6) ||
       blockAt(x, 1, z) ||
       isReservedBuildArea(x, z) || regionCollision(x,z) ||
       !stageResourceZone("coal", x, z)
@@ -548,7 +550,7 @@ function flushWorld() {
   if (!worldDirty) return;
   worldDirty = false;
   const m = new THREE.Matrix4(),
-    c = new THREE.Color();
+    c = new THREE.Color(), dimensions=new THREE.Vector3();
   let count = 0,
     spare = inst.instanceMatrix.count - blockArr.length;
   for (const e of blockArr) {
@@ -561,24 +563,29 @@ function flushWorld() {
       const scale=youngTree?(.64+((Math.abs(e.x*13+e.z*7)%5)*.045)):1;
       const biome=journey&&(e.b.t==='wood'||e.b.t==='leaf')?journeyConfig().biome:-1;
       const sx=scale*(biome===0?1.08:biome===1?.64:biome===2?.88:1),sy=scale*(biome===0?1.2:biome===1?.9:biome===2?.52:1);
-      for (const [dx, dy, dz, w, h, d, color] of parts) {
-        m.makeScale(w*sx, h*sy, d*sx);
+      for (const [dx, dy, dz, w, h, d, color, rotation=0,taper=0] of parts) {
+        if(rotation)m.makeRotationY(rotation).scale(dimensions.set(w*sx,h*sy,d*sx));
+        else m.makeScale(w*sx, h*sy, d*sx);
         m.setPosition(e.x + dx*sx, .5+(e.y+dy-.5)*sy, e.z + dz*sx);
         inst.setMatrixAt(count, m);
         c.setHex(color).multiplyScalar(hashJitter(e.x, e.y, e.z));
         inst.geometry.attributes.canopy.setX(count, e.b.t === "leaf" ? 1 : 0);
+        inst.geometry.attributes.crownTaper.setX(count,taper);
           inst.geometry.attributes.canopyAnchor.setXYZ(count,e.x,.5+(e.y-.5)*sy,e.z);
         inst.setColorAt(count++, c);
       }
     } else {
-      inst.geometry.attributes.canopy.setX(count,0);
+      inst.geometry.attributes.canopy.setX(count,0);inst.geometry.attributes.crownTaper.setX(count,0);
         m.makeTranslation(e.x, e.y, e.z);
       inst.setMatrixAt(count, m);
-      c.setHex(stageBlockColor(e)).multiplyScalar(e.b.t==='snow'?1:hashJitter(e.x, e.y, e.z));
+      const tint=stageBlockColor(e);
+      const bank=coldVillageArt()&&e.b.t==="snow"?Math.min(1,Math.hypot(e.x,e.z)/25):0;
+      c.setHex(tint).multiplyScalar(e.b.t==="snow"?1-bank*.24:hashJitter(e.x,e.y,e.z));
       inst.setColorAt(count++, c);
     }
   }
   inst.geometry.attributes.canopy.needsUpdate = true;
+  inst.geometry.attributes.crownTaper.needsUpdate = true;
   inst.geometry.attributes.canopyAnchor.needsUpdate = true;
   inst.count = count;
   inst.instanceMatrix.needsUpdate = true;
@@ -612,6 +619,7 @@ function initScene() {
   const geo = new THREE.BoxGeometry(1, 1, 1),
     mat = new THREE.MeshLambertMaterial();
   geo.setAttribute("canopy", new THREE.InstancedBufferAttribute(new Float32Array(12000), 1));
+  geo.setAttribute("crownTaper",new THREE.InstancedBufferAttribute(new Float32Array(12000),1));
   geo.setAttribute("canopyAnchor",new THREE.InstancedBufferAttribute(new Float32Array(12000*3),3));
     installCanopyMaterial(mat);
   inst = new THREE.InstancedMesh(geo, mat, 12000);
@@ -640,6 +648,7 @@ function initScene() {
   fireLight.position.set(0, 1.6, 0);
   fireGroup.add(fireLight);
   scene.add(fireGroup);
+  buildStormSet();
   flameData = Array.from({ length: 36 }, () => ({ life: Math.random() }));
   const fg = new THREE.BufferGeometry();
   fg.setAttribute(
@@ -759,18 +768,542 @@ function disposeObject(object) {
 }
 
 function updateEnvironment(dt, t) {
-  nightK += ((phase === "night" ? 1 : 0) - nightK) * Math.min(1, dt * 1.2);
+  const raidDusk=coldVillageArt()&&introStep===1;
+  const towerDusk=openingVillageLoop()&&introStep>=2;
+  nightK += ((phase === "night" ? 1 : raidDusk?.43:towerDusk?.27:0) - nightK) * Math.min(1, dt * 1.2);
   sun.intensity = 1.9 - nightK * 1.62;
-  sun.color.setHex(phase === "night" ? 0x739bd9 : 0xffffff);
+  sun.color.setHex(phase === "night" ? 0x739bd9 : raidDusk?0xa7bdd5:towerDusk?0xc9e2ed:0xffffff);
   hemi.intensity = 1.75 - nightK * 1.37;
   if(scene.fog)scene.fog.color.setHex(phase==='night'?0x17384e:0xb5d4df);
   const sa = (phase === "day" ? 1 - phaseT / 30 : 0.5) * Math.PI;
   sun.position.set(Math.cos(sa) * 30, Math.max(6, Math.sin(sa) * 30), 10);
-  const fr = fuel / 100;
+  const fr = fuel / 100, ember=survivalEnabled&&phase==="night"&&villageDepth?.firstCraft==="hearth"?.15:0;
   fireLight.intensity =
     (0.6 + fr * 2.2) * (1 + nightK * 0.8) + Math.sin(t * 11) * 0.25;
   fireLight.distance = 8 + fr * 16;
-  if(campGlow)campGlow.material.uniforms.strength.value=(.2+nightK*.36)*fr;
+  if(campGlow)campGlow.material.uniforms.strength.value=(.2+nightK*.36)*Math.max(ember,fr);
+  if(coldVillageArt()){paintStorm(dt,t);updateStormLandmarks(t);}
+}
+
+
+// ---- storm-direction ----
+// Art-directed village environment. Persistent run state remains separate from rendering.
+function coldVillageArt(){return survivalEnabled&&$("gameViewport").dataset.art==="storm";}
+let stormSet=null,stormTime=0,stormIntensity=0;
+function buildStormSet(){
+ if(!coldVillageArt())return;
+ const gold=new THREE.Color(0xffab52), flame=[];
+ for(const o of fireGroup.children)if(o!==fireLight)o.visible=false;
+ const furnace=new THREE.Group();fireGroup.add(furnace);
+ addVoxelDetails(furnace,[
+  [3.5,.23,2.7,0x112232,0,.57,0],[3.52,.11,2.72,0x3b5261,0,.745,0],
+  [2.37,.48,2.01,0x253b50,0,.86,0],[2.12,.14,1.82,0x6b7680,0,1.14,0],
+  [1.61,.16,1.37,0x472e2e,0,1.25,0],[1.15,.14,.95,0x802d25,0,1.35,0],
+  [.25,.85,.3,0x26374a,-.96,1.13,-.85],[.25,.85,.3,0x26374a,.96,1.13,-.85],
+  [.3,.38,.27,0xa3744a,-.92,1.48,.75],[.3,.38,.27,0xa3744a,.92,1.48,.75],
+  [2.14,.12,.13,0xffa35d,0,1.2,1.01],
+ ]);
+ for(let i=0;i<6;i++){
+  const m=forgeFlameShape(i);
+  flame.push(m);furnace.add(m);
+ }
+ const glowUniforms={uHeat:{value:.55},uTime:{value:0},uGold:{value:gold}};
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(22,22),new THREE.ShaderMaterial({
+  uniforms:glowUniforms,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  vertexShader:"varying vec2 vUV;void main(){vUV=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
+  fragmentShader:`uniform float uHeat,uTime;uniform vec3 uGold;varying vec2 vUV;
+   void main(){vec2 v=(vUV-.5)*2.;float a=atan(v.y,v.x),d=length(v)*(.98+sin(a*7.)*.035+sin(a*13.)*.025);
+    float fire=exp(-pow(d*4.2,1.55))*.8+(1.-smoothstep(0.,.95,d))*.18;
+    float glint=.90+.1*sin(uTime*7.+a*2.);
+    vec3 ash=mix(vec3(.55,.1,.025),uGold,1.-smoothstep(.01,.6,d));
+    gl_FragColor=vec4(ash,fire*glint*uHeat);}`
+ }));ground.rotation.x=-Math.PI/2;ground.position.y=.529;scene.add(ground);
+ const count=420,geo=new THREE.BufferGeometry();
+ const packed=new Float32Array(count*6),seeds=new Float32Array(count*2),tips=new Float32Array(count*2),stormOnly=new Float32Array(count*2);
+ let rnd=822013;const random=()=>((rnd=(Math.imul(rnd,1664525)+1013904223)>>>0)/4294967296);
+ for(let i=0;i<count;i++){
+  const x=(random()-.5)*34,z=(random()-.5)*34,y=random()*11.3,s=random();
+  for(let side=0;side<2;side++){packed.set([x,y,z],i*6+side*3);seeds[i*2+side]=s;tips[i*2+side]=side;stormOnly[i*2+side]=i>=150?1:0;}
+ }
+ geo.setAttribute('position',new THREE.BufferAttribute(packed,3));geo.setAttribute('windSeed',new THREE.BufferAttribute(seeds,1));geo.setAttribute('tip',new THREE.BufferAttribute(tips,1));geo.setAttribute('stormOnly',new THREE.BufferAttribute(stormOnly,1));
+ const uniforms={uTime:{value:0},uStorm:{value:0},uWhite:{value:0},uCenter:{value:new THREE.Vector3()}};
+ const snow=new THREE.LineSegments(geo,new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,
+  vertexShader:`uniform float uTime,uStorm;uniform vec3 uCenter;uniform float uWhite;attribute float windSeed,tip,stormOnly;varying float vAlpha;void main(){
+   float speed=(2.1+windSeed*2.)*(.45+uStorm*.9),fn=.35+windSeed*.45;
+   vec3 p=position; p.x=mod(p.x+uTime*speed+17.,34.)-17.;p.z=mod(p.z+uTime*speed*.38+17.,34.)-17.;p.y=mod(p.y-uTime*fn+12.,12.);
+   p+=uCenter;p.y-=uCenter.y;p.x-=tip*(.24+.8*uStorm+1.75*uWhite)*(.3+.7*windSeed);p.z-=tip*.28*uStorm;p.y+=tip*.052;
+   vAlpha=(1.-smoothstep(9.,17.,length(p.xz-uCenter.xz)))*(.15+.43*windSeed+.23*uStorm)*(1.-tip*.82);
+   vAlpha*=mix(1.,uWhite,stormOnly)*mix(1.,1.62,uWhite)*smoothstep(.42,4.0,length(p.xz));gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+  fragmentShader:`varying float vAlpha;uniform float uStorm,uWhite;void main(){gl_FragColor=vec4(.64+uWhite*.28,.83+uWhite*.16,1.,vAlpha*(.08+.65*uStorm));}`
+ }));snow.frustumCulled=false;snow.renderOrder=11;scene.add(snow);
+ const snowSurface=frostSurfaceOverlay();
+ const a=new THREE.BufferGeometry();a.setAttribute("position",new THREE.Float32BufferAttribute(new Float32Array(37*3),3));
+ const ember=new THREE.Points(a,new THREE.PointsMaterial({color:0xffae55,size:.060,transparent:true,opacity:.62,depthWrite:false,blending:THREE.AdditiveBlending}));
+ ember.frustumCulled=false;ember.renderOrder=4;scene.add(ember);
+ stormSet={furnace,flame,snow,ground,uniforms,glowUniforms,snowSurface,ember};
+}
+function paintStorm(dt,t,dawnMix=0){
+ if(!stormSet)return;
+ updateStormReadability(dt);
+ stormTime+=dt;
+ const night=Math.max(0,Math.min(1,nightK*(1-dawnMix))),heat=Math.max(0,fuel)/100;
+ const wind=(phase==='night'?(day===5?.95:.60)+.22*(1-heat):.24)*(1-dawnMix*.8);
+ stormIntensity+=(wind-stormIntensity)*Math.min(1,dt*2.8);
+ const openingGust=openingVillageLoop()&&gameElapsed>=openingGustAt?Math.max(0,1-(gameElapsed-openingGustAt)/1.5):0;
+ const stoked=openingVillageLoop()&&gameElapsed>=openingStokedAt?Math.max(0,1-(gameElapsed-openingStokedAt)/.82):0;
+ const relief=openingVillageLoop()&&gameElapsed>=openingFirstClearAt?Math.max(0,1-(gameElapsed-openingFirstClearAt)/.54):0;
+ const white=phase==="night"&&day===5?(1-dawnMix)*Math.min(1,.44+.48*Math.exp(-Math.max(0,999-phaseT)*1.1)+.11*Math.sin(t*1.05)):.38*openingGust;
+ stormSet.uniforms.uStorm.value=settings.motion?stormIntensity:.11;
+ stormSet.uniforms.uWhite.value=settings.motion?white:white*.23;
+ stormSet.uniforms.uCenter.value.copy(pPos);
+ stormSet.uniforms.uTime.value=settings.motion?stormTime:0;
+ stormSet.snowSurface.material.uniforms.uStorm.value=night;
+ stormSet.snowSurface.material.uniforms.uTime.value=settings.motion?stormTime:0;
+ stormSet.snowSurface.material.uniforms.uDawn.value=dawnMix;
+ stormSet.snowSurface.material.uniforms.uFocal.value=openingVillageLoop()?1:0;
+ stormSet.snowSurface.material.uniforms.uBasin.value=openBasinMode()?1:0;
+ stormSet.snowSurface.material.uniforms.uNorth.value=basinNorthWatch()?1:0;
+ stormSet.snowSurface.material.uniforms.uPass.value=stormRelayState()?.phase==="open"?1:0;
+ stormSet.snowSurface.material.uniforms.uRoute.value=ridgeAvailable()?(ridgeState()?.kind==="signal"?1:ridgeState()?.kind==="kiln"?-1:0):0;
+ const glow=Math.pow(heat,.46)*(.56+.44*night);
+ const ember=stormSet.ember;
+ if(ember){
+   ember.visible=openingVillageLoop()&&heat>.15&&settings.motion;
+   if(ember.visible){
+      const a=ember.geometry.attributes.position,p=fireGroup.position;ember.material.opacity=.43+heat*.25;
+      for(let i=0;i<a.count;i++){const l=(stormTime*(.38+(i%5)*.022)+i*.191)%1,sw=i%6*.049;
+        a.setXYZ(i,p.x+Math.sin(i*2.71)*sw+l*(.55+.53*l),1.20+l*(.61+heat*1.70),p.z+Math.cos(i*2.03)*sw-l*.31);
+      }a.needsUpdate=true;
+   }
+ }
+ stormSet.glowUniforms.uHeat.value=glow;
+ stormSet.glowUniforms.uTime.value=settings.motion?t:0;
+ stormSet.flame.forEach((m,i)=>{
+  const a=i*2.399,center=i/6,tm=settings.motion?t:0,flicker=1+Math.sin(tm*(5+i*.29)+i*3.5)*.13;
+  const height=openingHearthThin()?.53:1+stoked*.47;
+  m.visible=heat>0;m.scale.set(.86-center*.14,height*flicker*(1.12-center*.16),.8);
+  m.position.set(Math.cos(a)*.38,1.37,Math.sin(a)*.31);
+  m.rotation.set(.035,i*.76,-.11);m.material.uniforms.uTime.value=tm;m.material.uniforms.uHeat.value=.18+heat*.82;
+ });
+ fireLight.color.setHex(0xffa454);
+ fireLight.intensity=(.55+(openingVillageLoop()&&introStep===1?6.9:5.4)*glow)*(.92+Math.sin(t*11)*.08)+2.15*stoked+.91*relief;
+ fireLight.distance=9+glow*23;
+ sun.color.setHex(night>.38?0x7aa9ed:0xffe5c9);
+ sun.intensity=1.72-night*1.39;
+ hemi.color.setHex(night>.38?0xa1cafe:0xcce5fb);
+ hemi.groundColor.setHex(night>.38?0x172a58:0x997e84);
+ hemi.intensity=1.38-night*1.12;
+ scene.fog.color.setHex(night>.38?0x15263c:0x7f9bad);
+ scene.fog.density=.011+(.007+white*.022)*night;
+ scene.background.setHex(night>.38?0x111d30:0x7f9bad);
+}
+
+let storyModels=null;
+function updateStormLandmarks(t=0){
+ if(!coldVillageArt())return;
+ if(!storyModels){
+  const g=new THREE.Group(),pass=new THREE.Group(),barrier=new THREE.Group(),lantern=new THREE.Group(),reserve=new THREE.Group();
+  const put=(group,args)=>addVoxelDetails(group,args);
+  put(g,[[3,.22,2.6,0x29455c,0,.62,0],[2.7,.16,2.3,0x556b7e,0,.81,0],
+   [.38,2.5,.38,0x212d45,-.82,1.9,-.53],[.38,2.5,.38,0x212d45,.82,1.9,-.53],
+   [2.15,.28,1.15,0x44647a,0,3.12,-.47],[.46,.36,.52,0xc18a4e,0,1.11,0]]);
+  put(lantern,[[.55,.82,.52,0xffa75a,0,2.55,-.48],[.64,.12,.62,0xffdaa1,0,2.99,-.48],
+   [.31,.38,.56,0xffd18a,0,2.55,-.47]]);
+  lantern.traverse(o=>{if(o.isMesh)o.material=new THREE.MeshBasicMaterial({color:o.material.color});});
+  const wire=new THREE.Mesh(new THREE.BoxGeometry(.78,.04,.65),new THREE.MeshBasicMaterial({color:0xffc98a}));wire.position.set(0,2.11,-.46);lantern.add(wire);
+  const flag=box(.7,.42,.065,0x873631);flag.position.set(.39,3.57,-.48);g.add(flag);
+  const pole=box(.08,.88,.08,0x658093);pole.position.set(.03,3.53,-.48);g.add(pole);
+  g.add(lantern);const light=new THREE.PointLight(0xff9454,3.5,9,1.6);light.position.set(0,2.65,-.3);g.add(light);
+  put(pass,Array.from({length:7},(_,i)=>[.9,.17,2.4,i%2?0x7d6956:0x9a7456,(i-3)*.58,.57,0]));
+  put(barrier,[
+   [.75,.73,.52,0x4a607a,0,.83,-1.71],[1.1,1.32,1.06,0x658b9a,0,1.14,-.93],
+   [.75,1.81,.84,0x7e9fb2,0,1.42,-.16],[.92,1.44,.88,0x648299,0,1.18,.54],
+   [.68,1.07,.91,0x688ba4,0,.98,1.36],[.88,.18,3.5,0x99bfcd,.10,.76,-.03]]);
+  pass.position.set(STORM_PASS.x,0,STORM_PASS.z);barrier.position.copy(pass.position);
+  put(reserve,[[.64,.33,.6,0x785738,1.06,.96,1.04],[.57,.18,.57,0xb38a60,1.06,1.2,1.04],[.12,.37,.67,0x503b40,1.06,1.07,1.04]]);g.add(reserve);
+  g.position.set(STORM_RELAY.x,0,STORM_RELAY.z);scene.add(g,pass,barrier);storyModels={g,pass,barrier,light,lantern,reserve};
+ }
+ updateRidgeStructures(t);
+ const s=storyModels,r=stormRelayState(),present=day>=3&&villageRules&&!dailyRun,open=r?.phase==="open",lit=open||r?.phase==="armed";
+ const reveal=open&&dawnScene?.relay==="open"&&settings.motion?Math.max(0,Math.min(1,(dawnScene.t-.4)/.8)):1;
+ s.g.visible=present;s.pass.visible=present&&open&&reveal>.12;s.pass.scale.y=.18+.82*reveal;
+ s.barrier.visible=present&&(!open||reveal<.87);s.barrier.scale.y=open&&reveal<1?Math.max(.02,1-reveal):1;
+ s.reserve.visible=open&&(r.buffer||0)>0;s.lantern.visible=lit;s.light.intensity=lit?(open?11:5+7*r.hp/96)*(1+(settings.motion?Math.sin(t*4.7)*.1:0)):0;
+ s.g.rotation.z=r?.phase==="ruined"?.23:0;
+}
+
+function frostSurfaceOverlay(){
+ const mat=new THREE.ShaderMaterial({
+  transparent:true,depthWrite:false,
+  uniforms:{uStorm:{value:0},uTime:{value:0},uDawn:{value:0},uPass:{value:0},uRoute:{value:0},uFocal:{value:0},uBasin:{value:0},uNorth:{value:0}},
+  vertexShader:"varying vec2 vLoc;void main(){vLoc=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
+  fragmentShader:`varying vec2 vLoc;uniform float uStorm,uTime,uDawn,uPass,uRoute,uFocal,uBasin,uNorth;
+   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+   float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+   void main(){
+    vec2 p=mat2(.93,.36,-.36,.93)*vLoc;
+    float banks=noise(p*vec2(.32,1.07))*.72+noise(p*vec2(1.7,3.6))*.28;
+    float wind=noise((p+vec2(uTime*.14,0.))*vec2(.25,1.13));
+    float edge=smoothstep(4.,9.,length(vLoc))*(1.-smoothstep(31.,36.,length(vLoc)));
+    float micro=noise(vLoc*vec2(28.,14.)); float grain=mix(micro,.46,uBasin*.74), crust=noise(p*vec2(2.3,4.8)), ridge=smoothstep(.62,.81,crust);
+    float drift=smoothstep(.54,.84,banks)*mix(.31,.17,uBasin)+smoothstep(.72,.92,wind)*uStorm*.07;
+    float eastMark=(1.-smoothstep(.28,.96,abs(vLoc.y-3.6)))*smoothstep(8.0,9.1,vLoc.x)*(1.-smoothstep(17.,20.,vLoc.x));
+    float westMark=(1.-smoothstep(.32,.88,abs(vLoc.y+1.6)))*smoothstep(-9.,-7.4,vLoc.x)*(1.-smoothstep(-2.7,-1.7,vLoc.x));
+    float spine=(1.-smoothstep(.82,1.72,abs(vLoc.x-.30*sin(vLoc.y*.2))))*smoothstep(1.8,3.2,abs(vLoc.y))*(1.-smoothstep(19.,25.,abs(vLoc.y)));
+    float crossRoad=(1.-smoothstep(.64,1.32,abs(vLoc.y-1.15-.22*sin(vLoc.x*.23))))*smoothstep(2.,4.3,abs(vLoc.x))*(1.-smoothstep(18.,23.,abs(vLoc.x)));
+    float courtyard=(1.-smoothstep(2.1,3.23,length(vLoc*vec2(1.,.82))));
+    float oldTrail=eastMark*uPass+westMark*step(uRoute,-.5);
+    float trail=max(oldTrail,uBasin*max(max(spine,crossRoad),courtyard));
+    float gateStrip=uNorth*spine*smoothstep(6.,7.,vLoc.y)*(1.-smoothstep(12.,16.,vLoc.y));
+    float north=gateStrip*(1.-smoothstep(.13,.28,abs(mod(vLoc.y-abs(vLoc.x)*.76,2.08)-1.02)));
+    float track=(1.-smoothstep(.013,.100,abs(abs(vLoc.y-(westMark>.08?-1.6:3.6))-.31)))*trail;
+    vec3 dayShade=mix(vec3(.54,.66,.74),vec3(.91,.95,.97),.52*ridge+.34*grain);
+    vec3 nightShade=mix(vec3(.045,.11,.21),vec3(.26,.43,.58),.50*ridge+.40*grain);
+    vec3 shade=mix(dayShade,nightShade,uStorm*.94);
+    shade=mix(shade,vec3(.77,.67,.61),.18*uDawn);
+    shade=mix(shade,mix(vec3(.35,.48,.49),vec3(.28,.36,.45),uStorm),uBasin*(.17*spine+.15*crossRoad));
+    shade=mix(shade,mix(vec3(.50,.50,.45),vec3(.15,.20,.24),uStorm),.48*trail+.30*track);
+    float axis=abs(dot(vLoc,vec2(.72,-.69))+.48*sin(vLoc.x*.22));
+    float moon=(1.-smoothstep(1.4,6.8,axis))*(.39+.61*smoothstep(.15,.75,banks));
+    float spec=smoothstep(.60,.94,wind*.66+ridge*.34);
+    vec3 crisp=mix(vec3(.21,.30,.36),vec3(.61,.72,.72),moon)
+              +vec3(.045,.036,.027)*spec;
+    shade=mix(shade,crisp,uFocal*uStorm*(.16+.57*moon));
+    if(uBasin>.5){
+      float curve=.62*sin(vLoc.y*.151)-.26*sin(vLoc.y*.51);
+      float curveDist=abs(vLoc.x-curve);
+      float roadWidth=1.48+.38*exp(-abs(vLoc.y-3.4)*.25)+.13*sin(vLoc.y*.31);
+      float spineRoad=(1.-smoothstep(roadWidth-.12,roadWidth+.22,curveDist))*(1.-smoothstep(19.,27.,abs(vLoc.y)));
+      float westArc=1.06+.75*sin(vLoc.x*.13);
+      float branchRoad=(1.-smoothstep(.79,1.27,abs(vLoc.y-westArc)))*(1.-smoothstep(12.,18.,abs(vLoc.x)));
+      float court=1.-smoothstep(2.08,2.90,length(vLoc*vec2(.73,1.20)));
+      float road=max(max(spineRoad,branchRoad),court);
+      float rim=(1.-smoothstep(.10,.32,abs(curveDist-roadWidth)))*(1.-smoothstep(21.,27.,abs(vLoc.y)))*(1.-court);
+      float macro=noise(p*vec2(.18,.46));
+      float slopes=smoothstep(.25,.85,macro)*smoothstep(5.,19.,length(vLoc));
+      vec3 frost=mix(vec3(.75,.83,.86),vec3(.50,.65,.71),slopes);
+      vec3 darkFrost=mix(vec3(.19,.30,.41),vec3(.10,.20,.31),slopes);
+      vec3 snow=mix(frost,darkFrost,uStorm);
+      vec3 pack=mix(vec3(.60,.557,.483),vec3(.26,.283,.327),uStorm);
+      float stones=noise(vLoc*vec2(3.2,2.7));
+      float wheel=(1.-smoothstep(.035,.13,abs(curveDist-.71)))*spineRoad*(1.-court);
+      pack+=.043*(stones-.45)-wheel*.029;
+      vec3 roadScene=mix(snow,pack,road*.95);
+      roadScene=mix(roadScene,mix(vec3(.89,.93,.92),vec3(.33,.45,.52),uStorm),rim*.37);
+      float emberFade=(1.-smoothstep(.95,5.8,length(vLoc*vec2(1.0,.9))));
+      roadScene=mix(roadScene,mix(vec3(.82,.68,.47),vec3(.60,.34,.17),uStorm),emberFade*(.36+uStorm*.25));
+      roadScene=mix(roadScene,mix(vec3(.60,.26,.17),vec3(.77,.31,.21),uStorm),north*.62);
+      gl_FragColor=vec4(roadScene,min(.98,.71+slopes*.086+road*.215+emberFade*.08+rim*.06)*(1.-smoothstep(26.,40.,length(vLoc))));return;
+    }
+    float frostfield=smoothstep(.17,.82,banks)*smoothstep(6.,16.,length(vLoc));
+    vec3 basinIce=mix(vec3(.79,.88,.89),vec3(.49,.63,.69),frostfield);
+    shade=mix(shade,basinIce,uBasin*(1.-uStorm)*.43);
+    shade=mix(shade,mix(vec3(.43,.53,.54),vec3(.22,.28,.33),uStorm),uBasin*.31*max(spine,crossRoad));
+    float warm=(1.-smoothstep(.88,5.1,length(vLoc*vec2(1.0,.88))))*uBasin;
+    shade=mix(shade,mix(vec3(.81,.70,.53),vec3(.61,.36,.21),uStorm),warm*(.32+.29*uStorm));
+    shade=mix(shade,mix(vec3(.59,.25,.20),vec3(.66,.24,.20),uStorm),north*.74);
+    gl_FragColor=vec4(shade,edge*(.26+drift+grain*.09)+trail*.17+track*.10+uFocal*uStorm*(.11+.15*moon)+.18*warm+.28*north);}`
+ }); 
+ const mesh=new THREE.Mesh(new THREE.PlaneGeometry(68,68),mat);mesh.rotation.x=-Math.PI/2;mesh.position.y=.512;mesh.renderOrder=0;scene.add(mesh);return mesh;
+}
+function forgeFlameShape(s){
+ const a=new THREE.Shape();
+ a.moveTo(-.53,0);a.bezierCurveTo(-.8,.18,-.69,.57,-.52,.92);
+ a.bezierCurveTo(-.4,.75,-.2,1.19,-.34,1.59);
+ a.bezierCurveTo(-.07,1.44,.18,1.03,.08,.83);
+ a.bezierCurveTo(.45,1.19,.49,1.39,.77,1.82);
+ a.bezierCurveTo(.59,1.32,.63,1.05,.72,.75);
+ a.bezierCurveTo(.85,.41,.61,.20,.49,0);
+ a.bezierCurveTo(.19,-.2,-.27,-.17,-.53,0);
+ const geom=new THREE.ShapeGeometry(a,9);
+ const m=new THREE.Mesh(geom,new THREE.ShaderMaterial({
+  uniforms:{uSeed:{value:s},uTime:{value:0},uHeat:{value:0}},side:THREE.DoubleSide,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  vertexShader:`uniform float uSeed,uTime,uHeat;varying vec2 vLoc;void main(){
+   vLoc=position.xy;vec3 p=position;p.x+=sin(p.y*4.5+uTime*6.+uSeed*3.)*.11*p.y+sin(uTime*4.1+uSeed)*.12*p.y*p.y;p.y*=.12+.88*uHeat;
+   gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+  fragmentShader:`varying vec2 vLoc;uniform float uSeed,uTime,uHeat;void main(){
+   float y=vLoc.y;float core=(1.-smoothstep(.04,.76,abs(vLoc.x)))*(1.-smoothstep(.09,1.5,y));
+   vec3 edge=mix(vec3(.91,.19,.025),vec3(1.,.60,.11),1.-smoothstep(.10,1.7,y));
+   vec3 color=mix(edge,vec3(1.,.87,.58),pow(core,1.5));float shutter=.87+.13*sin(y*10.+uTime*9.+uSeed*2.);
+   float alpha=(.28+.53*core)*(1.-smoothstep(1.28,1.83,y))*(.32+.68*uHeat)*shutter;gl_FragColor=vec4(color,alpha);}`
+ }));m.renderOrder=6;return m;
+}
+
+const stormSlashes=[];
+function makeOpeningAxeTrace(geometry){
+ const material=new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,side:THREE.DoubleSide,
+   uniforms:{uAge:{value:0},uDouble:{value:0}},
+   vertexShader:"varying vec2 v;void main(){v=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+   fragmentShader:"varying vec2 v;uniform float uAge,uDouble;void main(){float angle=(atan(v.y,v.x)-.503)/2.136;float rad=length(v);float taper=sin(clamp(angle,0.,1.)*3.1416);float cut=(1.-smoothstep(.20,.62,abs(angle-(.16+.98*uAge))));float blade=smoothstep(1.13,1.20,rad)*(1.-smoothstep(1.237,1.268,rad));float echo=smoothstep(.94,1.17,rad)*(1.-smoothstep(1.20,1.263,rad));float fade=clamp(1.-uAge,0.,1.);vec3 c=mix(vec3(.92,.44,.13),vec3(1.,.94,.68),blade);gl_FragColor=vec4(c,(echo*.47+blade*.67)*taper*cut*pow(fade,.57)*(1.+uDouble*.13));}"});
+ const trace=new THREE.Mesh(geometry,material);trace.renderOrder=6;trace.visible=false;scene.add(trace);return trace;
+}
+function stormSlash(facing,hits){
+ if(!coldVillageArt()||!hits)return;
+ let fx=stormSlashes.find(s=>s.age>=.26);
+ if(!fx&&stormSlashes.length<3){
+  const mesh=new THREE.Mesh(new THREE.RingGeometry(.9,1.26,24,1,Math.PI*.16,Math.PI*.68),new THREE.MeshBasicMaterial({color:0xffd59a,side:THREE.DoubleSide,transparent:true,depthWrite:false,opacity:0}));
+  mesh.renderOrder=5;scene.add(mesh);fx={mesh,age:10,multiple:false};stormSlashes.push(fx);
+ }
+ if(!fx)return;
+ fx.age=0;fx.multiple=hits>1;fx.opening=introStep===1;fx.mesh.visible=!fx.opening;fx.mesh.position.set(pPos.x,fx.opening?1.07:.98,pPos.z);
+ fx.mesh.material.color.setHex(fx.opening?0xffeabe:0xffd59a);
+ fx.mesh.material.depthTest=!fx.opening;
+ fx.mesh.rotation.set(-Math.PI/2,0,Math.PI+(fx.opening?facing:-facing));
+ fx.mesh.material.opacity=.91;fx.mesh.scale.setScalar(hits>1?2.28:1.91);
+ if(fx.opening&&!fx.trace)fx.trace=makeOpeningAxeTrace(fx.mesh.geometry);
+ if(fx.trace){fx.trace.visible=fx.opening;fx.trace.position.copy(fx.mesh.position);fx.trace.rotation.copy(fx.mesh.rotation);fx.trace.material.uniforms.uDouble.value=Number(fx.multiple);}
+}
+function updateStormSlash(dt){
+ for(const s of stormSlashes){
+  const lifetime=s.opening?.26:.25;
+  s.age+=dt;s.mesh.visible=!s.opening&&s.age<lifetime;
+  if(s.mesh.visible){const u=s.age/.26;s.mesh.material.opacity=(1-u)**1.9*.92;s.mesh.scale.setScalar((s.multiple?2.3:1.9)*(1+.26*u));}
+  if(s.trace){s.trace.visible=s.opening&&s.age<lifetime;if(s.trace.visible){const u=s.age/lifetime;s.trace.scale.setScalar((s.multiple?2.53:2.15)*(1+.19*u));s.trace.material.uniforms.uAge.value=u;}}
+ }
+}
+
+function stormFocusEnemy(){
+ let result=null,distance=9.5*9.5;
+ for(const e of enemies){if(e.hp<=0)continue;const g=e.model.g.position,ds=(g.x-pPos.x)**2+(g.z-pPos.z)**2;if(ds<distance){result=e;distance=ds;}}
+ return result;
+}
+
+let ridgeModels=null;
+function updateRidgeStructures(t){
+ if(!ridgeAvailable()){if(ridgeModels)for(const m of Object.values(ridgeModels))m.base.visible=false;return;}
+ if(!ridgeModels){
+  ridgeModels={};
+  for(const [kind,site] of Object.entries(RIDGE_SITES)){
+   const base=new THREE.Group(),finished=new THREE.Group();
+   addVoxelDetails(base,[[2.36,.18,1.82,0x485b68,0,.59,0],[1.98,.12,1.58,0x6a727d,0,.72,0],[.12,.095,.85,0xdd9164,-.96,.78,.07],[.12,.095,.85,0xdd9164,.96,.78,.07]]);
+   if(kind==="signal")addVoxelDetails(finished,[[.24,2.16,.24,0x767266,0,1.84,0],[.82,.16,.74,0x4e513f,0,2.92,0],[.64,.18,.58,0x996839,0,3.64,0],[.14,.76,.13,0x916a47,-.65,1.45,0],[.14,.76,.13,0x916a47,.65,1.45,0],[1.36,.22,1.09,0xa36a4e,0,3.78,0]]);
+   else addVoxelDetails(finished,[[1.62,.32,1.28,0x674a4b,0,.9,0],[1.6,.77,1.34,0x81523d,0,1.38,0],[1.36,.22,1.18,0x644751,0,1.85,0],[.46,.86,.51,0x574953,.39,2.18,-.32],[.62,.14,.56,0x926050,.39,2.65,-.32]]);
+   const ember=new THREE.Mesh(new THREE.BoxGeometry(kind==="signal"?.48:.63,kind==="signal"?.55:.31,.43),new THREE.MeshBasicMaterial({color:kind==="signal"?0xffd37b:0xff965c}));
+   ember.position.set(0,kind==="signal"?3.3:1.23,kind==="signal"?0:.61);finished.add(ember);base.add(finished);base.position.set(site.x,0,site.z);scene.add(base);const glow=new THREE.PointLight(kind==="signal"?0xffbf68:0xff793e,0,kind==="signal"?11:7,1.65);glow.position.copy(ember.position);finished.add(glow);ridgeModels[kind]={base,finished,ember,glow};
+  }
+ }
+ const r=ridgeState();for(const [k,m]of Object.entries(ridgeModels)){
+  m.base.visible=r?r.kind===k:(k==="kiln"||stormRelayState()?.phase==="open");
+  m.finished.visible=r?.kind===k;
+  m.ember.visible=k==="signal"||phase==="day"||r?.usedDay!==day;
+  if(m.ember.visible&&settings.motion)m.ember.scale.y=.94+.06*Math.sin(t*4.2);
+  m.glow.intensity=m.finished.visible&&m.ember.visible?(phase==="night"?13:3):0;
+ }
+}
+
+const stormCues=[];
+function makeReadabilityTrace(points,color,life){
+ if(!settings.motion)return;
+ const g=new THREE.BufferGeometry().setFromPoints(points),m=new THREE.LineBasicMaterial({color,transparent:true,opacity:.8,depthWrite:false});
+ const line=new THREE.Line(g,m);line.renderOrder=5;scene.add(line);stormCues.push({line,life,max:life});
+}
+let ridgeLockLife=0,ridgeLockOverBanner=false;
+// Follow the real lamp -> firing tower -> assisted target; validity is checked by combat.
+function ridgeShotCue(from,target){
+ const p=target.model.g.position,lamp=RIDGE_SITES.signal;
+ if(!ridgeLockLife)ridgeLockLife=2.35;
+ const a=new THREE.Vector3(lamp.x,3.3,lamp.z),b=enemyAimPoint(target);
+ const mid=from.clone().lerp(b,.5);mid.y+=1.45;
+ makeReadabilityTrace([a,a.clone().lerp(from,.5).add(new THREE.Vector3(0,1.25,0)),from],0xfbcf76,1.12);
+ makeReadabilityTrace([from,from.clone().lerp(mid,.54),mid,mid.clone().lerp(b,.55),b],0xffedb9,1.12);
+ if(settings.motion){impactPulse(lamp.x,lamp.z,0xffd88a,1.55);impactPulse(p.x,p.z,0xd9b6f7,1.18);}
+}
+function updateRidgeLock(dt){
+ const el=$("ridgeLock");
+ if(!running||phase!=="night"||ridgeState()?.kind!=="signal"){ridgeLockLife=0;if(el)el.hidden=true;return;}
+ if(!paused)ridgeLockLife=Math.max(0,ridgeLockLife-dt);
+ if(!el)return;
+ const visible=!paused&&ridgeLockLife>0, banner=$("waveBanner"),avoid=visible&&banner.classList.contains("show");
+ if(avoid!==ridgeLockOverBanner||visible===el.hidden){
+   ridgeLockOverBanner=avoid;
+   const bottom=avoid?banner.getBoundingClientRect().bottom-$("gameViewport").getBoundingClientRect().top:0;
+   el.style.setProperty("--ridge-clearance",bottom>0?Math.ceil(bottom+7)+"px":"0px");
+ }
+ el.hidden=!visible;
+}
+function ridgeHeatCue(site){
+ const a=new THREE.Vector3(site.x,1.15,site.z),b=new THREE.Vector3(fireGroup.position.x,1.28,fireGroup.position.z);
+ const points=Array.from({length:13},(_,n)=>{const t=n/12,v=a.clone().lerp(b,t);v.y+=Math.sin(t*Math.PI)*1.7;return v;});
+ makeReadabilityTrace(points,0xffa960,1.05);
+ impactPulse(b.x,b.z,0xffae62,2.6);
+}
+let stormThreatHalo=null;
+function updateStormReadability(dt){
+ updateRidgeLock(dt);
+ for(let i=stormCues.length-1;i>=0;i--){
+  const c=stormCues[i];c.life-=dt;if(c.life<=0||phase!=="night"||!running){disposeObject(c.line);stormCues.splice(i,1);}
+  else c.line.material.opacity=.82*Math.min(1,c.life/c.max*1.7);
+ }
+ if(!stormThreatHalo){
+   stormThreatHalo=makeRing(1.5,0xff9d74,.8);stormThreatHalo.visible=false;scene.add(stormThreatHalo);
+ }
+ stormThreatHalo.visible=false;
+ if(!running||phase!=="night"||!villageRules||dailyRun)return;
+ let danger=null,nearest=12*12;
+ for(const e of enemies){const a=e.stormAim;if(e.hp<=0||!a||e.kind!=="breaker")continue;const p=e.model.g.position,d=(p.x-a.x)**2+(p.z-a.z)**2;if(d<nearest){nearest=d;danger=a;}}
+ if(!danger)return;
+ stormThreatHalo.visible=true;
+ stormThreatHalo.position.set(danger.x,.57,danger.z);
+ stormThreatHalo.scale.setScalar(1.02+(settings.motion?.12*Math.sin(gameElapsed*8):0));
+}
+
+
+// ---- storm-story ----
+const STORM_RELAY={x:11,z:-3.6,intent:"relay"},STORM_PASS={x:13.75,z:-3.6};
+function stormClearApproach(x,z){return coldVillageArt()&&((x>=8&&x<=23&&z>=-6&&z<=2)||(day>=7&&x>=-10&&x<=-4&&z>=.4&&z<=2.8));}
+const STORM_CHAPTERS={
+ 3:{label:"峠の灯標",direction:"東＋西",kind:"normal",x:1,z:0,hint:"灯標を修復すると東から狙われる。守れば毎朝、石炭が届く。"},
+ 4:{label:"氷の回廊",direction:"北 → 南",kind:"normal",x:0,z:-1,hint:"北を抜けたら、次は南。片側に塔を固めない。"},
+ 5:{label:"白嵐",direction:"西",kind:"fuel",x:-1,z:0,hint:"日暮れの突風で炉の火が約半分に。石炭を残しておく。"},
+ 6:{label:"斧の急襲",direction:"南＋北",kind:"siege",x:0,z:1,hint:"破城兵は門を狙う。塔の前で止めるとまとまる。"}
+};
+function stormChapter(n=day){return coldVillageArt()&&villageRules&&!dailyRun?STORM_CHAPTERS[n]||null:null;}
+function stormRelayState(){return villageDepth?.relay||null;}
+function stormRepairRelay(){
+ if(!stormChapter()||day!==3||phase!=="day"||stormRelayState()||wood<25||Math.hypot(STORM_RELAY.x-pPos.x,STORM_RELAY.z-pPos.z)>3)return false;
+ const before=snapshotRun();wood-=25;villageDepth.relay={phase:"armed",hp:96,paidDay:0};
+ if(!saveRun()){resumeRun(before);return false;}
+ sfx("build");impactPulse(STORM_RELAY.x,STORM_RELAY.z,0xffdb97,2.4);updateStormLandmarks();return true;
+}
+function relayConstructionActions(){
+ if(!stormChapter()||day!==3||phase!=="day"||stormRelayState()||Math.hypot(STORM_RELAY.x-pPos.x,STORM_RELAY.z-pPos.z)>3)return [];
+ return [{id:"storm:relay",manual:true,...STORM_RELAY,title:"峠の灯標を修復",button:"修復",cost:{wood:25},available:wood>=25,effect:"東の襲撃から守れれば、翌朝に峠が開き毎朝石炭12",apply:stormRepairRelay}];
+}
+const RIDGE_SITES={
+ signal:{x:16,z:-3.6,title:"峠の照準灯",cost:{wood:42,coal:16},effect:"東の矢塔が後方の投石兵に届く"},
+ kiln:{x:-7.8,z:1.6,title:"西の熾火窯",cost:{wood:35,coal:12},effect:"夜にここで炉の火を戻せる（1晩1回）"}
+};
+function ridgeAvailable(){return coldVillageArt()&&villageDepthActive()&&!dailyRun&&day>=7;}
+function ridgeState(){return villageDepth?.ridge||null;}
+function ridgeNear(site){return Math.hypot(pPos.x-site.x,pPos.z-site.z)<=3.2;}
+function buildRidge(kind){
+ const s=RIDGE_SITES[kind];if(!s||!ridgeAvailable()||ridgeState()||phase!=="day"||!running||paused||!ridgeNear(s)||!canAfford(s.cost)||(kind==="signal"&&stormRelayState()?.phase!=="open"))return false;
+ const before=snapshotRun();wood-=s.cost.wood;coal-=s.cost.coal;
+ villageDepth.ridge={kind,usedDay:0};
+ if(!saveRun()){resumeRun(before);return false;}
+ sfx("build");impactPulse(s.x,s.z,0xffc77c,2.4);updateRidgeStructures(gameElapsed);return true;
+}
+function useRidgeKiln(){
+ const r=ridgeState(),s=RIDGE_SITES.kiln;
+ if(!ridgeAvailable()||r?.kind!=="kiln"||phase!=="night"||!running||paused||r.usedDay===day||fuel>65||!ridgeNear(s))return false;
+ const before=snapshotRun();r.usedDay=day;fuel=Math.min(100,fuel+43);
+ if(!saveRun()){resumeRun(before);return false;}
+ sfx("fuel");ridgeHeatCue(s);impactPulse(s.x,s.z,0xffb867,2.5);worldPop("炉の火が戻った",new THREE.Vector3(s.x,2,s.z),"#ffd49b");updateHUD();return true;
+}
+function ridgeActions(inspectAll){
+ if(!ridgeAvailable())return [];
+ const r=ridgeState();
+ if(r?.kind==="kiln"&&phase==="night"&&r.usedDay!==day&&fuel<=65&&(inspectAll||ridgeNear(RIDGE_SITES.kiln))){
+  return [{...RIDGE_SITES.kiln,id:"ridge:heat",manual:true,title:"熾火を炉へ送る",button:"炉に送る",effect:"炉の火 ＋43・今夜は1回",cost:{},available:true,apply:useRidgeKiln}];
+ }
+ if(r||phase!=="day")return [];
+ return Object.entries(RIDGE_SITES).filter(([k,s])=>(k!=="signal"||stormRelayState()?.phase==="open")&&(inspectAll||ridgeNear(s))).map(([k,s])=>({...s,id:"ridge:"+k,manual:true,button:"建てる",effect:s.effect+" · 建てられるのはどちらか1つ",available:canAfford(s.cost),apply:()=>buildRidge(k)}));
+}
+function stormStoryActions(inspectAll=false){return [...relayConstructionActions(),...ridgeActions(inspectAll)];}
+function ridgeMarkedThreat(tx,tz,e){return ridgeAvailable()&&ridgeState()?.kind==="signal"&&tx>=2&&e.kind==="thrower"&&e.model.g.position.x>=2&&Math.abs(tz-e.model.g.position.z)<10;}
+function stormRelayTarget(e){return day===3&&phase==="night"&&stormChapter()&&e.kind==="raider"&&stormRelayState()?.phase==="armed"?STORM_RELAY:null;}
+function hurtStormRelay(dmg){
+ const r=stormRelayState();if(!r||r.phase!=="armed")return;
+ r.hp=Math.max(0,r.hp-dmg);burst(STORM_RELAY.x,1.7,STORM_RELAY.z,0xf0ab65,7);sfx("relayHit");
+ if(r.hp===0){r.phase="ruined";updateStormLandmarks();toast("峠の灯標が崩れた。村の炉を守ろう");saveRun();}
+}
+function settleStormDawn(){
+ if(!coldVillageArt()||!villageDepth||dailyRun)return;
+ const r=stormRelayState();if(!r)return;
+ if(day===4&&r.phase==="armed"){r.phase="open";worldPop("峠の道が開いた",new THREE.Vector3(STORM_RELAY.x,2.4,STORM_RELAY.z),"#ffd184");}
+ if(r.phase==="open"&&r.paidDay<day){const n=stormDeposit("coal",12);r.buffer=Math.min(24,(r.buffer||0)+12-n);r.paidDay=day;if(n)worldPop("峠の炭 +"+n,new THREE.Vector3(STORM_RELAY.x,2.4,STORM_RELAY.z),"#f6c28c");}
+ updateStormLandmarks();
+}
+function stormPassBlocked(x,z){
+ return coldVillageArt()&&villageRules&&day>=3&&!dailyRun&&stormRelayState()?.phase!=="open"&&Math.abs(x-STORM_PASS.x)<.62&&Math.abs(z-STORM_PASS.z)<2.38;
+}
+function stormFrontSpawn(){
+ const c=stormChapter();if(!c)return false;
+ const index=assaultIndex(),allowance=nightSpawnAllowance();if(allowance<1)return true;
+ const total=assaultPlan()?.groups[index]||allowance, order=total-allowance;
+ const pack=Math.min(allowance,day===3?2:3);
+ for(let i=0;i<pack;i++){
+  const ordinal=order+i;
+  const flip=day===3?ordinal%2===1:day===4?index%2===1:day===6?ordinal%3===1:false;
+  const ux=c.x*(flip?-1:1),uz=c.z*(flip?-1:1);
+  const lane=ordinal%3===0?-1.25:ordinal%3===1?.45:1.65;
+  const radius=territoryRaidRadius(ux,uz,day===3&&!flip?21.5:day===4?22.6:R_INNER-1.2);
+  let kind=day===3?(flip?"wolf":"raider"):day===4?(index===0?"wolf":ordinal%2?"raider":"wolf"):day===5?(ordinal%3?"wolf":"raider"):ordinal%3===0?"breaker":"raider";
+  spawnEnemy(ux*radius-uz*lane,uz*radius+ux*lane,kind);waveLeft--;
+ }
+ return true;
+}
+function planStormFront(){
+ const c=stormChapter();if(!c)return false;
+ const angle=(Math.atan2(c.z,c.x)+2*Math.PI)%(2*Math.PI);
+ nextRaid={kind:c.kind,angle,direction:({3:"東",4:"北",5:"西",6:"南"})[day]};nightModifier=c.kind;return true;
+}
+
+
+function needStormFuel(){return fuel<42;}
+function stormNewFront(i){if(stormChapter()&&day===4)return {kind:"normal",angle:i%2?Math.PI/2:Math.PI*1.5,direction:i%2?"南":"北"};return null;}
+function updateStormForecastCard(){
+ const card=$("stormCard"),c=stormChapter(),r=stormRelayState();
+ if(!card)return;
+ const route=ridgeAvailable()?ridgeState():null,late=ridgeAvailable()&&day<=9;
+ $("gameViewport").dataset.ridgeForecast=String(late&&running&&!paused&&phase==="day");
+ card.hidden=(!c&&!late)||!running||paused||introStep<4||(phase==="night"&&!(day===3&&r?.phase==="armed"));
+ if(card.hidden)return;
+ if(late){
+   $("stormCardTag").textContent="今夜の注意";
+   $("stormCardTitle").textContent=day===7?"投石兵の遠射":day===8?"盾兵の進軍":"狼が反対側から";
+   $("stormCardBody").textContent=!route?(r?.phase==="open"?"東の照準灯か、西の熾火窯か。建てるのは1つ。":"峠は閉鎖中。西の熾火窯で炉の予備火を。"):day===7?(route.kind==="signal"?"東の矢塔に任せ、反対側の投石兵を斧で狙う。":"投石兵には近づく。火が弱まったら西の窯へ。"):day===8?(route.kind==="signal"?"照準灯は投石兵用。盾兵には斧か貫通矢を。":"盾兵を斧か貫通矢で止め、炉が弱ったら西へ。"):(route.kind==="signal"?"照準灯は狼を追わない。反対側の守りを固める。":"群れが回り込む。窯へ行く前に、炉までの道を守る。");
+   return;
+ }
+ $("stormCardTag").textContent=phase==="day"?"今夜の兆し":"峠の灯標";
+ $("stormCardTitle").textContent=phase==="day"?c.label:Math.ceil(r.hp/96*100)+"%";
+ $("stormCardBody").textContent=phase==="day"?(day!==3?c.hint:r?.phase==="armed"?"修復した灯標へ、夜に東から略奪者が来る。":c.hint):"村とは別の襲撃先";
+}
+
+
+function stormRelayDetour(p){
+ // A low drift blocks the direct east-to-beacon line; attackers round its north end.
+ if(p.x<=STORM_PASS.x-.79)return null;
+ const north=STORM_PASS.z+2.82;
+ if(p.z<north-.1)return {x:Math.max(p.x,STORM_PASS.x+.78),z:north};
+ return {x:STORM_PASS.x-.86,z:north};
+}
+// Passive inflow respects storage; existing surplus and explicit refunds are never removed.
+function stormStockLimit(kind){
+ if(!coldVillageArt()||!villageRules||day<3||dailyRun||!["wood","coal"].includes(kind))return Infinity;
+ let tiers=0;for(const s of defenseState.values())if(s.type==="warehouse")tiers+=1+.5*(s.level-1);
+ return (kind==="wood"?195:76)+Math.floor(tiers*(kind==="wood"?65:30));
+}
+function stormStockRoom(kind){
+ return Math.max(0,stormStockLimit(kind)-(kind==="wood"?wood:kind==="coal"?coal:iron));
+}
+function stormDeposit(kind,n){
+ const amount=Math.max(0,Math.min(n,stormStockRoom(kind)));
+ if(kind==="wood")wood+=amount;else if(kind==="coal")coal+=amount;else if(kind==="iron")iron+=amount;
+ return amount;
+}
+function stormKillIncome(){
+ return {wood:villageDepthActive()||stormChapter()?1:4,coal:villageDepthActive()||stormChapter()?0:2};
+}
+let stormBreach=null;
+function stormDoorStrike(x,z){
+ if(!(basinNorthWatch()&&x===0&&(z===-6||z===-14))&&(day!==6||!stormChapter()))return;
+ const near=Math.hypot(pPos.x-x,pPos.z-z)<9;
+ if(near){stormBreach={x,z,t:gameElapsed};spawnVoxelBreakup(x,1.25,z,0xb48258,11);impactPulse(x,z,0xffb575,2.72);}
+ sfx("doorHit");
+}
+function clearStormRelay(){
+ const r=stormRelayState();
+ if(coldVillageArt()&&day===3&&r?.phase==="armed"){r.phase="open";return "open";}
+ if(coldVillageArt()&&day===3&&r?.phase==="ruined")return "ruined";
+ return null;
+}
+function updateStormLogistics(){
+ const r=stormRelayState();
+ if(!coldVillageArt()||dailyRun||phase!=="day"||r?.phase!=="open"||!r.buffer||stormStockRoom("coal")<=0||Math.hypot(pPos.x-STORM_RELAY.x,pPos.z-STORM_RELAY.z)>2)return;
+ const before=snapshotRun(),n=stormDeposit("coal",r.buffer);r.buffer-=n;
+ if(!saveRun()){resumeRun(before);return;}
+ sfx("coal");worldPop("峠の保管炭 +"+n,new THREE.Vector3(STORM_RELAY.x,2.1,STORM_RELAY.z),"#ffd8a2");
 }
 
 
@@ -778,14 +1311,15 @@ function updateEnvironment(dt, t) {
 // Visual sub-voxels use the existing world instancing draw. Logical resource cells stay intact.
 // Reserve one slot per remaining logical block; detail degrades safely if capacity is tight.
 const canopyFocus = { value: new THREE.Vector2(-10, -10) },
-  canopyTarget = { value: new THREE.Vector2(-10, -10) };
+  canopyTarget = { value: new THREE.Vector2(-10, -10) }, openingClearance={value:0}, firstPostCutaway={value:0};
 function installCanopyMaterial(mat) {
   mat.onBeforeCompile = shader => {
     shader.uniforms.canopyFocus = canopyFocus;
-    shader.uniforms.canopyTarget = canopyTarget;
-    shader.vertexShader = 'attribute float canopy; attribute vec3 canopyAnchor; uniform vec2 canopyFocus; uniform vec2 canopyTarget;\n' + shader.vertexShader;
+    shader.uniforms.canopyTarget = canopyTarget;shader.uniforms.openingClearance=openingClearance;shader.uniforms.firstPostCutaway=firstPostCutaway;
+    shader.vertexShader = 'attribute float canopy; attribute float crownTaper; attribute vec3 canopyAnchor; uniform vec2 canopyFocus; uniform vec2 canopyTarget; uniform float openingClearance; uniform float firstPostCutaway;\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
-      vec4 mvPosition = vec4(transformed,1.0);
+      vec3 facet=transformed;facet.xz*=1.0-crownTaper*clamp(facet.y+.5,0.0,1.0);
+      vec4 mvPosition = vec4(facet,1.0);
       #ifdef USE_INSTANCING
         mvPosition = instanceMatrix * mvPosition;
       #endif
@@ -793,7 +1327,9 @@ function installCanopyMaterial(mat) {
         vec4 crownScreen=projectionMatrix*modelViewMatrix*vec4(canopyAnchor,1.0);
         vec2 crownUV=crownScreen.xy/crownScreen.w;
         float clearance=min(distance(crownUV,canopyFocus),distance(crownUV,canopyTarget));
-        float openness=smoothstep(.17,.34,clearance);
+        float openness=smoothstep(.17+openingClearance*.19,.34+openingClearance*.18,clearance);
+        if(openingClearance>.5 && canopyAnchor.x<.3 && canopyAnchor.x>-7.8 && canopyAnchor.z>1.0 && canopyAnchor.z<7.6) openness=0.0;
+        if(firstPostCutaway>.5 && distance(canopyAnchor.xz,vec2(-9.4,10.8))<3.15) openness=0.0;
         mvPosition.xyz=mix(canopyAnchor,mvPosition.xyz,mix(.06,1.0,openness));
       }
       mvPosition=modelViewMatrix*mvPosition;
@@ -803,6 +1339,9 @@ function installCanopyMaterial(mat) {
 }
 function updateCanopyFocus() {
   if (!camera || !pPos) return;
+  const post=firstWatchFraming();
+  openingClearance.value=Number(coldVillageArt()&&introStep===1);
+  firstPostCutaway.value=Number(!!post);
   // Result framing celebrates the whole settlement; restore solid foliage.
   if (stageClear || victoryScene) {
     canopyFocus.value.set(-10, -10);
@@ -811,7 +1350,8 @@ function updateCanopyFocus() {
   }
   const p = new THREE.Vector3(pPos.x, 1.5, pPos.z).project(camera);
   canopyFocus.value.set(p.x, p.y);
-  const target = constructionSites[0]?.p || actionFocus || (introStep >= 2 ? objectiveTarget : null);
+  const wolf=coldVillageArt()&&phase==="night"?stormFocusEnemy()?.model.g.position:null;
+  const target = post||(openingClearance.value?objectiveTarget:constructionSites[0]?.p || actionFocus || wolf || (introStep >= 2 ? objectiveTarget : null));
   if (target) {
     const q = new THREE.Vector3(target.x, 1, target.z).project(camera);
     canopyTarget.value.set(q.x, q.y);
@@ -848,6 +1388,25 @@ function resourceVisualParts(e) {
   if(b.t==='leaf'){
     // One snow-laden spruce silhouette per trunk, rather than a flat cross of leaves.
     if(blockAt(x,y-1,z)?.t!=='wood')return [];
+    if(openBasinMode()){
+      const n=Math.abs(x*19+z*29)%6, turn=(x*7+z*11)%7*.12, snowA=0xdfebea,snowB=0xc0d0d4;
+      if(n===0)return [[.06,-.46,-.02,2.84,1.04,1.66,0x315c57,turn,.76],[.20,-.015,-.02,2.06,.28,1.35,snowB,turn+.12,.72],[-.15,.14,-.28,1.81,.94,1.69,0x466d63,turn-.2,.82],[.13,.61,.08,1.38,.32,1.22,snowA,turn,.73],[-.31,.82,-.21,.89,1.10,.96,0x668880,turn+.4,.88]];
+      if(n<3)return [[-.09,-.84,.05,2.70,.92,2.48,0x234741,turn,.67],[-.08,-.48,.04,2.32,.4,2.15,snowB,turn,.67],[0,-.12,0,2.21,1.14,2.14,0x2b524b,turn+.31,.79],[.07,.35,0,1.73,.36,1.64,snowA,turn+.31,.67],[.04,.72,-.06,1.62,1.27,1.5,0x38665b,turn,.89],[.04,1.43,-.06,.79,.65,.76,snowA,turn,.92]];
+      return [[-.11,-.72,.08,2.10,.85,1.98,0x2d554c,turn,.73],[.09,-.33,.05,1.93,.29,1.69,snowA,turn-.13,.76],[.20,.10,0,1.68,1.05,1.76,0x345e54,turn-.32,.87],[.21,.63,0,1.08,.47,1.17,snowB,turn-.25,.88],[.23,1.02,-.04,.79,.83,.90,0x4c7066,turn,.88],[.24,1.45,-.04,.43,.54,.42,snowA,turn,.90]];
+    }
+    if(coldVillageArt()){
+      const n=Math.abs(x*17+z*31)%4, breath=[.89,1.08,.98,.83][n], pitch=[-.32,.23,.38,-.19][n],
+        bark=[0x2d555c,0x29444f,0x2e4d61,0x375d58][n], tip=[0x487f7b,0x406b73,0x52748a,0x61807b][n], snow=[0xcbdbdf,0xb8cedb,0xcbe0e6,0xd8e1dd][n];
+      return [
+        [-.09,-.60,.01,2.55*breath,.77,2.28, bark,pitch],
+        [.07,-.19,-.12,2.27*breath,.21,1.94,snow,pitch+.08],
+        [.11,.07,-.06,1.83,.79,1.66,bark,pitch-.21],
+        [-.06,.48,.11,1.67,.19,1.47,snow,pitch-.14],
+        [.16,.72,.06,1.07,.78,.97,tip,pitch+.08],
+        [.11,1.15,.12,.98,.19,.87,0xe6f0ed,pitch],
+        [.23,1.38,.09,.39,.39,.28,0xd5e6e7,pitch+.1],
+      ];
+    }
     return [
       [0,-.65,0,2.6,.8,2.6,0x234b58],
       [0,-.16,0,2.55,.23,2.55,0xd5e8eb],
@@ -882,9 +1441,20 @@ function resourceVisualParts(e) {
 
 
 // ---- audio ----
-let ambientGain=null,musicGain=null,ambientOsc=null,musicTimer=0,musicNote=0;
+let ambientGain=null,musicGain=null,windFilter=null,musicTimer=0,musicNote=0,audioPhase=null,coldAlert=false,mixTimer=0;
 let audioFinal=null,audioOutput=null,musicDuck=null,noiseBuffer=null,duckUntil=0;
+let emberGain=null,stepTime=0,openingWolfBeat="";
 const audioVoices=new Set(),AUDIO_VOICE_LIMIT=20;
+function openingSoundscape(){return openingVillageLoop()&&gameElapsed<32;}
+function cueOpeningWolf(e){
+ if(!openingSoundscape()||e.kind!=="wolf"||!audioCtx||gameElapsed<.24)return;
+ const beat=introStep===1?"rush":phase==="night"&&!villageDepth?.openingGust&&gameElapsed-firstVolleyImpactAt>.42&&gameElapsed-firstVolleyImpactAt<1.15?"watch":"";
+ if(!beat||openingWolfBeat===beat)return;
+ const p=e.model.g.position,dx=p.x-pPos.x,dz=p.z-pPos.z,dist=Math.hypot(dx,dz);
+ if(dist>12||Math.hypot(p.x,p.z)<1.8)return;
+ const side=Math.max(-.82,Math.min(.82,(dx*.719-dz*.695)/Math.max(3,dist)));
+ openingWolfBeat=beat;sfx("wolfApproach",{pan:side,level:Math.max(.64,1-dist*.034)});
+}
 // Original synthesized sounds only. One final bus, bounded voices, no JS sound timers.
 function initAudio(){
  if(audioCtx)return;
@@ -896,7 +1466,31 @@ function initAudio(){
  masterGain=audioCtx.createGain();masterGain.connect(audioOutput);
  ambientGain=audioCtx.createGain();ambientGain.connect(audioOutput);
  musicGain=audioCtx.createGain();musicDuck=audioCtx.createGain();musicGain.connect(musicDuck);musicDuck.connect(audioOutput);
- ambientOsc=audioCtx.createOscillator();ambientOsc.type='sine';ambientOsc.frequency.value=98;ambientOsc.connect(ambientGain);ambientOsc.start();
+ ambientGain.gain.value=0;
+ const windBuffer=audioCtx.createBuffer(1,Math.ceil(audioCtx.sampleRate*3),audioCtx.sampleRate);
+ const wind=windBuffer.getChannelData(0);let rng=827,slow=0,body=0;
+ for(let i=0;i<wind.length;i++){
+  rng=(Math.imul(rng,1664525)+1013904223)>>>0;
+  const white=rng/2147483648-1;
+  slow=.993*slow+.007*white;body=.93*body+.07*white;
+  const t=i/wind.length, seam=Math.min(1,t*45,(1-t)*45);
+  wind[i]=(slow*4+body*.62+white*.08)*(.63+.32*Math.cos(t*2*Math.PI)+.05*Math.cos(t*6*Math.PI))*seam;
+ }
+ const loop=audioCtx.createBufferSource();loop.buffer=windBuffer;loop.loop=true;
+ windFilter=audioCtx.createBiquadFilter();windFilter.type='lowpass';windFilter.frequency.value=900;
+ loop.connect(windFilter);windFilter.connect(ambientGain);loop.start();
+ if(coldVillageArt()){
+  emberGain=audioCtx.createGain();emberGain.gain.value=0;emberGain.connect(audioOutput);
+  const flame=audioCtx.createBuffer(1,Math.ceil(audioCtx.sampleRate*2.38),audioCtx.sampleRate),data=flame.getChannelData(0);
+  let decay=0,heat=0,coalHiss=0,knock=0;for(let i=0;i<data.length;i++){
+   rng=(Math.imul(rng,1664525)+1013904223)>>>0;const raw=rng/2147483648-1;
+   if((rng&4095)<3){decay=.31+((rng>>>12)&255)*.0026;knock=.13+((rng>>>19)&63)*.002;}
+   decay*=.987;knock*=.995;heat=.962*heat+.038*raw;coalHiss=.983*coalHiss+.017*heat;
+   const edge=Math.min(1,i/480,(data.length-1-i)/480);
+   data[i]=((raw*.66+heat*.34)*decay+knock*Math.sin(i*.092)+heat*.22+coalHiss*.22)*edge;
+  }
+  const fire=audioCtx.createBufferSource(),fireTone=audioCtx.createBiquadFilter();fire.buffer=flame;fire.loop=true;fireTone.type="lowpass";fireTone.frequency.value=1030;fire.connect(fireTone);fireTone.connect(emberGain);fire.start();
+ }
  noiseBuffer=audioCtx.createBuffer(1,Math.ceil(audioCtx.sampleRate*.3),audioCtx.sampleRate);
  const data=noiseBuffer.getChannelData(0);let seed=19;
  for(let i=0;i<data.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;data[i]=seed/2147483648-1;}
@@ -905,14 +1499,14 @@ function initAudio(){
 function stopAudioVoice(v){
  if(!audioVoices.delete(v))return;
  try{v.source.stop();}catch{}
- v.source.disconnect();v.gain.disconnect();v.filter?.disconnect();
+ v.source.disconnect();v.gain.disconnect();v.filter?.disconnect();v.pan?.disconnect();
 }
 function cancelAudioCues(){
  for(const v of [...audioVoices])stopAudioVoice(v);
  if(audioCtx&&musicDuck){musicDuck.gain.cancelScheduledValues(audioCtx.currentTime);musicDuck.gain.setValueAtTime(1,audioCtx.currentTime);}
- duckUntil=0;musicTimer=0;
+ duckUntil=0;musicTimer=0;audioPhase=null;coldAlert=false;mixTimer=0;openingWolfBeat="";
 }
-function audioLayer({f=440,d=.12,type='sine',v=.08,slide=1,at=0,noise=false,priority=1,bus=null,attack=.004}){
+function audioLayer({f=440,d=.12,type='sine',v=.08,slide=1,at=0,noise=false,priority=1,bus=null,attack=.004,pan=0,q=.65}){
  if(!audioCtx)return;
  if(audioVoices.size>=AUDIO_VOICE_LIMIT){
   const victim=[...audioVoices].find(x=>x.priority<priority);
@@ -920,11 +1514,13 @@ function audioLayer({f=440,d=.12,type='sine',v=.08,slide=1,at=0,noise=false,prio
   stopAudioVoice(victim);
  }
  const t=audioCtx.currentTime+at,gain=audioCtx.createGain();let source,filter=null;
- if(noise){source=audioCtx.createBufferSource();source.buffer=noiseBuffer;filter=audioCtx.createBiquadFilter();filter.type='bandpass';filter.frequency.value=f;filter.Q.value=.65;source.connect(filter);filter.connect(gain);}
+ if(noise){source=audioCtx.createBufferSource();source.buffer=noiseBuffer;if(d>noiseBuffer.duration&&openingSoundscape())source.loop=true;filter=audioCtx.createBiquadFilter();filter.type='bandpass';filter.frequency.value=f;filter.Q.value=q;source.connect(filter);filter.connect(gain);}
  else{source=audioCtx.createOscillator();source.type=type;source.frequency.setValueAtTime(f,t);source.frequency.exponentialRampToValueAtTime(Math.max(35,f*slide),t+d);source.connect(gain);}
  gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(Math.max(.0002,v),t+Math.min(attack,d*.25));gain.gain.exponentialRampToValueAtTime(.0001,t+d);
- gain.connect(bus||masterGain);
- const voice={source,gain,filter,priority};audioVoices.add(voice);
+ let position=null;
+ if(pan&&audioCtx.createStereoPanner){position=audioCtx.createStereoPanner();position.pan.value=pan;gain.connect(position);position.connect(bus||masterGain);}
+ else gain.connect(bus||masterGain);
+ const voice={source,gain,filter,priority,pan:position};audioVoices.add(voice);
  source.onended=()=>stopAudioVoice(voice);source.start(t);source.stop(t+d+.015);
 }
 function tone(freq=440,dur=.08,type='sine',vol=.13,slide=1){audioLayer({f:freq,d:dur,type,v:vol,slide});}
@@ -933,21 +1529,78 @@ function duckMusic(seconds){
  const now=audioCtx.currentTime;duckUntil=Math.max(duckUntil,now+seconds);
  musicDuck.gain.cancelScheduledValues(now);musicDuck.gain.setTargetAtTime(.28,now,.035);musicDuck.gain.setTargetAtTime(1,duckUntil,.28);
 }
-function sfx(name){
+function sfx(name,{pan=0,level=1}={}){
  if(!audioCtx)return;
  const now=audioCtx.currentTime*1000;
- const gap={axeSwing:100,axeHit:85,gunShot:100,gunHit:75,kill:90,pickup:100}[name]||45;
+ const gap={snowStep:175,axeSwing:100,axeHit:85,axeCleave:180,coldAlert:1400,gunShot:100,gunHit:75,kill:90,pickup:100}[name]||45;
  if(lastSfx[name]!=null&&now-lastSfx[name]<gap)return;
  lastSfx[name]=now;
- const layer=(f,d,v,type='sine',slide=1,at=0,priority=1)=>audioLayer({f,d,v,type,slide,at,priority});
- const noise=(f,d,v,at=0,priority=1)=>audioLayer({f,d,v,at,noise:true,priority});
- if(name==='axeSwing'){noise(650,.13,.085);layer(180,.11,.035,'triangle',.55);}
+ const layer=(f,d,v,type='sine',slide=1,at=0,priority=1,attack=.004)=>audioLayer({f,d,v:v*level,type,slide,at,priority,attack,pan});
+ const noise=(f,d,v,at=0,priority=1,q=.65,attack=.004)=>audioLayer({f,d,v:v*level,at,noise:true,priority,q,attack,pan});
+ if(openingSoundscape()){
+  const shift=1+.11*Math.sin(now*.018);
+  if(name==='wolfApproach'){
+    duckMusic(.32);noise(228,.34,.095,0,3,.83,.026);layer(121,.27,.072,'triangle',.61,.01,3,.022);
+    noise(760,.14,.14,.085,2,2.2,.019);layer(328,.113,.024,'triangle',.72,.119,2);return;
+  }else if(name==='firstAlarm'){noise(950,.31,.067,0,2,.51,.027);layer(209,.40,.056,'triangle',.82,.065,2,.029);return;}
+  else if(name==='snowStep'){noise(1700*shift,.086,.060,0,0);noise(2600*shift,.097,.045,.013,0,1.1);noise(470,.13,.041,.025,0);return;}
+  else if(name==='axeSwing'){noise(2010,.063,.079,0,1,.75);noise(820,.092,.045,.03,0,.72);return;}
+  else if(name==='axeHit'||name==='axeCleave'){
+    const heavy=name==='axeCleave';if(heavy)duckMusic(.28);
+    noise(1660,.059,heavy?.139:.097,.018,3,1.64);noise(440,.12,heavy?.137:.105,.026,3,.82);
+    layer(203,.14,.101,'triangle',.54,.019,3);layer(817,.098,.028,'sine',.74,.038,2);return;
+  }else if(name==='firstSafe'){noise(412,.16,.066,0,2);layer(267,.35,.076,'triangle',.99,.056,2,.067);layer(400,.37,.039,'sine',1,.135,2,.043);return;}
+  else if(name==='kill'){return;}
+  else if(name==='firstWatchBow'){noise(2100,.062,.151,0,2,2.2);layer(533,.128,.085,'triangle',.58,.012,2);noise(3350,.14,.088,.036,2,1.7);return;}
+  else if(name==='firstWatchHit'){noise(910,.058,.174,0,3,1.5);noise(380,.151,.120,.014,2,.84);layer(226,.14,.080,'triangle',.77,.022,2);return;}
+  else if(name==='hearthGust'){
+    duckMusic(1.0);noise(775,.62,.19,0,3,.55,.076);noise(1370,.42,.17,.16,3,.64,.068);
+    noise(370,.70,.161,.21,3,.65,.053);layer(153,.47,.061,'triangle',.73,.09,2,.071);return;
+  }else if(name==='hearthSurge'){
+    duckMusic(.55);noise(300,.19,.13,0,3,.73,.029);noise(1810,.082,.098,.075,2,1.4);
+    noise(1120,.18,.074,.115,2,1.2);layer(256,.30,.095,'triangle',1.09,.074,3,.033);
+    layer(382,.40,.065,'sine',1.09,.16,3,.051);return;
+  }else if(name==='coldAlert'){return;}
+ }
+ if(name==='snowStep'){noise(1170,.087,.033,0,0);noise(475,.115,.021,.018,0);layer(91,.067,.01,'sine',.77,.02,0);}
+ else if(name==='axeSwing'){noise(650,.13,.085);layer(180,.11,.035,'triangle',.55);}
  else if(name==='axeHit'){layer(110,.13,.13,'sine',.45);noise(1250,.065,.12,.008);layer(310,.18,.035,'triangle',.72,.025);}
+ else if(name==='axeCleave'){
+  duckMusic(.28);noise(700,.15,.16,0,2);layer(125,.2,.18,'triangle',.49,0,2);
+  layer(392,.19,.06,'triangle',.92,.04,2);layer(587,.27,.04,'sine',1,.09,2);
+ }
+ else if(name==='coldAlert'){
+  duckMusic(.54);noise(490,.27,.10,0,3);layer(161,.28,.135,'triangle',.77,0,3);
+  layer(121,.29,.095,'triangle',.82,.32,3);
+ }
+ else if(name==='firstAlarm'){
+  duckMusic(.56);noise(440,.34,.12,0,3);layer(109,.27,.125,'triangle',.72,.005,3);
+  layer(335,.34,.058,'triangle',.63,.10,2);layer(385,.47,.061,'sine',.74,.13,2);
+ } else if(name==='firstSafe'){
+  layer(166,.19,.105,'triangle',.71,0,2);noise(740,.12,.065,.024,2);
+  layer(392,.23,.07,'triangle',1,.085,2);layer(523,.34,.05,'sine',1,.16,2);
+ } else if(name==='firstWatchBow'){
+  noise(1560,.12,.085,0,2);layer(451,.17,.081,'triangle',.57,.007,2);
+ } else if(name==='firstWatchHit'){
+  noise(950,.095,.112,0,2);layer(132,.142,.097,'triangle',.62,.012,2);layer(487,.25,.055,'sine',.9,.07,2);
+ } else if(name==='hearthGust'){
+  duckMusic(.9);noise(1090,.54,.165,0,3);noise(410,.45,.15,.22,3);layer(172,.53,.10,'triangle',.57,0,2);
+ } else if(name==='hearthSurge'){
+  duckMusic(.4);noise(430,.24,.11,0,2);layer(156,.23,.15,'triangle',1.27,.015,3);
+  layer(392,.26,.081,'triangle',1.13,.085,2);layer(581,.33,.058,'sine',1,.125,2);
+ } else if(name==='whiteout'){duckMusic(.65);noise(850,.29,.21,0,3);noise(420,.29,.16,.22,3);layer(92,.52,.15,'triangle',.53,.034,3);}
+ else if(name==='doorHit'){noise(420,.22,.19,0,2);layer(88,.25,.17,'triangle',.6,0,2);noise(1470,.13,.075,.045,2);}
+ else if(name==='relayHit'){noise(480,.19,.14,0,2);layer(218,.17,.09,'triangle',.48,.02,2);layer(1090,.17,.031,'sine',.89,.066,2);}
+ else if(name==='furnaceHit'){duckMusic(.4);noise(360,.22,.15,0,2);layer(70,.21,.16,"triangle",.72,0,2);layer(760,.2,.034,"sine",.80,.09,2);}
  else if(name==='gunShot'){noise(2300,.065,.18);layer(95,.1,.1,'triangle',.45);noise(850,.055,.035,.07);duckMusic(.12);}
  else if(name==='gunHit'){noise(1700,.055,.075);layer(410,.085,.05,'triangle',.52,.008);}
  else if(name==='complete'){
   duckMusic(.7);layer(82,.24,.16,'sine',.52,0,2);noise(520,.13,.10,.015,2);
   layer(440,.45,.075,'triangle',1,.11,2);layer(660,.55,.045,'sine',1,.18,2);
+ }else if(name==='dawnFirst'){
+  duckMusic(1.6);layer(98,.38,.092,'sine',.96,0,3,.025);
+  for(const [i,f]of [196,294,392,523].entries())layer(f,.70,.069,'triangle',1,.06+i*.105,3,.02);
+  layer(659,.86,.038,'sine',1,.47,3,.03);
  }else if(name==='defended'||name==='victory'){
   duckMusic(1.8);layer(130,.25,.085,'sine',.65,0,2);
   for(const [i,f]of [262,330,392,523].entries())layer(f,.65,.065,'triangle',1,.16+i*.065,2);
@@ -964,15 +1617,55 @@ function sfx(name){
   layer(name==='fuel'?196:330,.15,.075,'triangle',1);layer(name==='fuel'?392:520,.24,.055,'sine',1,.10);
  }
 }
-function updateAmbience(dt){
+function letDawnBreathe(){
  if(!audioCtx||!ambientGain)return;
- ambientGain.gain.setTargetAtTime(settings.ambience*(phase==='day'?.009:.005),audioCtx.currentTime,.8);
+ const now=audioCtx.currentTime;
+ ambientGain.gain.setTargetAtTime(settings.ambience*.045,now,.16);
+ if(emberGain)emberGain.gain.setTargetAtTime(settings.ambience*.17,now,.32);
+}
+function frostAudioMix(night,heat,hp){
+ const pressure=night?Math.max(0,Math.min(1,(58-heat)/58),Math.min(1,(.68-hp)/.68)):0;
+ return {pressure,wind:night?.29+pressure*.43:.17,cutoff:night?1050+pressure*1550:720,beat:night?1.1:.72};
+}
+function updateAmbience(dt){
+ if(!audioCtx||!ambientGain||!windFilter)return;
+ const night=phase==='night', hp=baseMax>0?baseHP/baseMax:1,m=frostAudioMix(night,fuel,hp),opening=openingSoundscape();
+ const now=audioCtx.currentTime;
+ if(audioPhase!==phase){
+  audioPhase=phase;musicNote=0;musicTimer=0;coldAlert=false;mixTimer=0;
+ }
+ if(!night||fuel>42&&hp>.52)coldAlert=false;
+ if(night&&!coldAlert&&(fuel<25||hp<.31)){coldAlert=true;sfx('coldAlert');}
+ mixTimer-=dt;
+ if(mixTimer<=0){
+  mixTimer=.16;
+  const whiteout=night&&stormChapter()?.kind==="fuel";
+  const away=openingVillageLoop()&&introStep>=2?Math.min(1,Math.max(0,(Math.hypot(pPos.x,pPos.z)-4)/8)):0;
+  const gust=openingVillageLoop()&&gameElapsed>=openingGustAt?Math.max(0,1-(gameElapsed-openingGustAt)/2):0;
+  const openAir=opening?Math.min(1,Math.hypot(pPos.x,pPos.z)/11):0;
+  ambientGain.gain.setTargetAtTime(settings.ambience*(m.wind*(opening?.65+.25*openAir:1)+away*.21+gust*.26)*(whiteout?1.32:1),now,.34);
+  windFilter.frequency.setTargetAtTime(m.cutoff*(whiteout?1.18:1)+(opening?openAir*460+gust*550:0),now,.35);
+  if(emberGain){const near=Math.max(0,1-Math.hypot(pPos.x,pPos.z)/6.4);const calm=night&&enemies.some(e=>e.hp>0)?.52:1;emberGain.gain.setTargetAtTime(settings.ambience*Math.pow(fuel/100,.58)*near**2.25*.18*calm,now,.38);}
+ }
  musicTimer-=dt;if(musicTimer>0||settings.ambience===0)return;
- musicTimer=phase==='day'?3.2:4.5;
- const notes=phase==='day'?[196,247,294,330,294,247]:[147,175,196,220];
- const f=notes[musicNote++%notes.length];
- audioLayer({f,d:2.5,v:.035,attack:.16,priority:0,bus:musicGain});
- audioLayer({f:f/2,d:2.7,v:.018,attack:.22,priority:0,bus:musicGain,at:.09});
+ if(opening){
+  musicTimer=night?1.07:1.19;const note=musicNote++%8;
+  const motif=night?[147,0,0,131,0,165,0,0]:[196,0,0,262,0,0,220,0], f=motif[note];
+  if(f&&(!night||fuel>19))audioLayer({f,d:1.06,v:.028,type:"triangle",attack:.22,priority:0,bus:musicGain});
+  if(note===0&&!night)audioLayer({f:294,d:1.34,v:.016,attack:.29,priority:0,bus:musicGain});
+  return;
+ }
+ musicTimer=m.beat;
+ const seq=night?[147,0,165,0,131,0,0,196]:[262,0,330,392,220,0,330,294];
+ const index=musicNote++%seq.length, f=seq[index], ease=1-m.pressure*.65;
+ if(f)audioLayer({f,d:night?1.4:1.18,type:'triangle',v:.040*ease,attack:.14,priority:0,bus:musicGain});
+ if(index===0||index===4){
+  audioLayer({f:f/2,d:2.2,v:.036*ease,attack:.23,priority:0,bus:musicGain});
+  if(coldVillageArt()){
+   audioLayer({f:f*(night?1.498:1.2599),d:2.6,v:.019*ease,attack:.33,priority:0,bus:musicGain,at:.08});
+   audioLayer({f:f*2,d:1.1,v:.009*ease,attack:.18,priority:0,bus:musicGain,at:.12});
+  }
+ }
 }
 
 
@@ -1031,8 +1724,25 @@ function spawnPickupTrail(x, y, z, colorHex, count, target, scale=1) {
   }
 }
 
+function showHarvestParcel(x,y,z,colorHex,target,followPlayer,kind,amount) {
+  // Material is in inventory already; this short, upright lift is feedback,
+  // not combat and not a particle stream coming from a defensive tower.
+  const count = amount >= 8 && settings.motion ? 2 : 1;
+  for(let i=0;i<count&&flyPickups.length<128;i++){
+    const mesh=pickupPool.pop()||new THREE.Mesh(pickupGeometry,pickupMaterial);
+    mesh.material=pickupMaterials.get(colorHex)||makePickupMaterial(colorHex);
+    mesh.rotation.set(0,kind==="wood"?.26:Math.PI/4,kind==="coal"?Math.PI/4:0);
+    mesh.scale.set(kind==="wood"?.68:.5,.44,.48);
+    const from=new THREE.Vector3(x+(i-.5)*.38,y,z);
+    mesh.position.copy(from);mesh.visible=false;
+    scene.add(mesh);
+    flyPickups.push({mesh,parcel:true,kind,amount,delivery:true,followPlayer,
+      from,target:target.clone(),age:-i*.12,duration:.68});
+  }
+}
 function updateParticles(dt) {
   if(survivalEnabled)updateBattleReward(dt);
+  updateStormSlash(dt);
   const fp = flamePts.geometry.attributes.position.array,
     fr = fuel / 100;
   flameData.forEach((p, i) => {
@@ -1046,6 +1756,7 @@ function updateParticles(dt) {
   flamePts.geometry.attributes.position.needsUpdate = true;
   flamePts.material.size = 3 + fr * 5;
   flamePts.visible = fuel > 0;
+  if(coldVillageArt()){flamePts.material.size=2.2+fr*2.6;flamePts.material.opacity=.53;}
   const dp = debrisPts.geometry.attributes.position.array,
     dc = debrisPts.geometry.attributes.color.array;
   debrisData.forEach((d, i) => {
@@ -1071,18 +1782,25 @@ function updateParticles(dt) {
   updatePresentation(dt);
 }
 
-function worldPop(textMsg, pos, color = "#fff") {
+function worldPop(textMsg, pos, color = "#fff", harvestBadge = null) {
   const v = pos.clone().project(camera);
   if (v.z < -1 || v.z > 1) return;
   const el = document.createElement("div");
   el.className = "worldPop";
   el.textContent = textMsg;
   el.style.color = color;
+  if(harvestBadge) {
+    el.classList.add("harvestReceipt");
+    Object.assign(el.style,{animation:"none",transform:"translate(-50%,-60%)",
+      padding:"2px 8px",border:"1px solid "+harvestBadge,borderRadius:"8px",
+      background:"#172b38f3",lineHeight:"22px",textShadow:"none"});
+    el.style.setProperty("font-size","14px","important");
+  }
   const rect = renderer.domElement.getBoundingClientRect();
   el.style.left = (v.x * 0.5 + 0.5) * rect.width + "px";
   el.style.top = (-v.y * 0.5 + 0.5) * rect.height + "px";
   $("gameViewport").appendChild(el);
-  setTimeout(() => el.remove(), 760);
+  setTimeout(() => el.remove(), harvestBadge ? 960 : 760);
 }
 
 function showWaveBanner(main, sub = "", duration = 1200) {
@@ -1120,9 +1838,11 @@ function updatePickups(dt) {
       p.age += dt;
       const q = Math.max(0, Math.min(1, p.age / p.duration));
       p.mesh.visible = p.age >= 0;
-      p.mesh.position.lerpVectors(p.from, p.target, q);
+      if(p.parcel&&p.followPlayer)p.target.copy(player.position).y+=1.1;
+      p.mesh.position.lerpVectors(p.from, p.target, p.parcel?q*q*(3-2*q):q);
       p.mesh.position.y += Math.sin(q * Math.PI) * 1.3;
-      p.mesh.rotation.x += dt * 5;
+      if(p.parcel)p.mesh.rotation.y+=dt*1.8;
+      else p.mesh.rotation.x += dt * 5;
       if (q >= 1) {
         recyclePickup(p);
         flyPickups.splice(i, 1);
@@ -1197,6 +1917,7 @@ function updateDeathEffects(dt) {
   }
 }
 function resetEffects() {
+  showResourceCue(null);
   cancelAudioCues();
   resetPresentation();
   resetFeedback();
@@ -1250,7 +1971,7 @@ function buildPlayerFeedback() {
       cargoMeshes.push({ mesh, type, index: i });
     }
   }
-  harvestTool=makeReadableAxe();harvestTool.scale.setScalar(.58);
+  harvestTool=makeReadableAxe();harvestTool.scale.setScalar(coldVillageArt()?.68:.58);
   toolBlade=harvestTool.getObjectByName('blade');toolCore=harvestTool.getObjectByName('grip');
   harvestTool.position.set(0, -0.5, 0.19);
   harvestTool.rotation.z = -0.25;
@@ -1259,11 +1980,12 @@ function buildPlayerFeedback() {
 }
 function updatePlayerFeedback(dt) {
   if (!harvestTool) return;
-  if (equipmentLevel !== baseLevel) {
-    equipmentLevel = baseLevel;
+  const tempered=survivalEnabled&&villageDepth?.firstCraft==="edge",appearance=baseLevel+(tempered?10:0);
+  if (equipmentLevel !== appearance) {
+    equipmentLevel = appearance;
     toolBlade.scale.set(baseLevel >= 3 ? 1.35 : 1, baseLevel >= 2 ? 1.2 : 1, 1);
     toolBlade.material.color.set(
-      baseLevel >= 2 ? 0xb0d3de : 0x8eb8c9,
+      tempered ? 0xffba63 : baseLevel >= 2 ? 0xb0d3de : 0x8eb8c9,
     );
     toolCore.visible = true;
   }
@@ -1276,7 +1998,7 @@ function updatePlayerFeedback(dt) {
     c.mesh.scale.setScalar(1.3 + Math.sin((cargoBounce / 0.3) * Math.PI) * 0.12);
   }
   harvestSwing = Math.max(0, harvestSwing - dt);
-  limbs.armR.rotation.y=survivalEnabled&&phase==='night'&&harvestSwing>0?Math.sin((1-harvestSwing/.24)*Math.PI)*1.5-.6:0;
+  limbs.armR.rotation.y=survivalEnabled&&(phase==='night'||introStep===1)&&harvestSwing>0?Math.sin((1-harvestSwing/.24)*Math.PI)*1.5-.6:0;
   harvestTool.visible = survivalEnabled || baseLevel<4 || phase === "day" || harvestSwing > 0;
   if (harvestSwing > 0 && !(!survivalEnabled && baseLevel>=4 && phase === "night" && shootCD > 0.25))
     limbs.armR.rotation.x =
@@ -1432,7 +2154,7 @@ function resetFeedback() {
 // ---- presentation ----
 // Shared visual language: glacier blue, deep spruce and warm brass.
 // Scenic meshes never enter the logical world or collision/resource maps.
-let scenicWorld = null;
+let scenicWorld = null,basinDressing=null;
 let titleCamp=null, titleCamera=null, titleFlame=null, contactShadows=null;
 // Presentation-only copies have their own GPU resources; starting a run may dispose originals.
 function copyTitleModel(model){
@@ -1443,7 +2165,7 @@ function copyTitleModel(model){
 function contactShadowMaterial(){
   return new THREE.ShaderMaterial({transparent:true,depthWrite:false,
     vertexShader:'varying vec2 uvShadow; void main(){uvShadow=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);}',
-    fragmentShader:'varying vec2 uvShadow; void main(){float r=length((uvShadow-.5)*2.0);float a=(1.0-smoothstep(.05,1.0,r))*.25;gl_FragColor=vec4(.075,.16,.20,a);}' });
+    fragmentShader:'varying vec2 uvShadow; void main(){float r=length((uvShadow-.5)*2.0);float a=exp(-3.6*r*r)*(1.0-smoothstep(.65,1.0,r))*.34;gl_FragColor=vec4(.055,.105,.19,a);}' });
 }
 function updateContactShadows(){
   if(stageClear||victoryScene)restoreBuildingOcclusion();
@@ -1452,11 +2174,43 @@ function updateContactShadows(){
   const m=new THREE.Object3D();let n=0;
   const add=(x,z,w,d)=>{if(n>=160)return;m.position.set(x,.525,z);m.rotation.set(-Math.PI/2,0,0);m.scale.set(w,d,1);m.updateMatrix();contactShadows.setMatrixAt(n++,m.matrix);};
   add(pPos.x,pPos.z,1.55,1.25);
+  if(openBasinMode()){add(0,0,4.55,3.48);for(const g of settlementObjs)add(g.position.x+.38,g.position.z-.10,4.15,3.05);for(const w of workerObjs)add(w.g.position.x,w.g.position.z,1.45,1.05);for(const e of enemies)if(e.hp>0)add(e.model.g.position.x,e.model.g.position.z,e.kind==="wolf"?1.9:1.5,e.kind==="wolf"?.88:1.18);}
+  else if(openingVillageLoop()&&introStep===1)for(const e of enemies)if(e.kind==="wolf"&&e.hp>0)add(e.model.g.position.x,e.model.g.position.z,2.1,.9);
   for(const [k,s] of defenseState){const [x,,z]=k.split(',').map(Number);const f=defenseFootprint(s.type,x,z);add(x,z,f.width+1,f.depth+1);}
   for(const e of blockArr)if(e.y===1&&e.b.t==='wood')add(e.x,e.z,2,2);
   contactShadows.count=n;contactShadows.instanceMatrix.needsUpdate=true;
 }
-let titleSavePreview=null,titleSceneKey='',titleResidents=[],titleSnow=null,titleWarmLight=null,titleLastRender=-1;
+let titleSavePreview=null,titleSceneKey='',titleResidents=[],titleSnow=null,titleWarmLight=null,titleAsh=null,titleLantern=null,titleHeroLamp=null,titleLastRender=-1;
+const TITLE_SKY_MATTE="data:image/webp;base64,UklGRmgZAABXRUJQVlA4WAoAAAAgAAAAOQIA9wIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggehcAAHDsAJ0BKjoC+AI+eTybSqSjqSug1EiBcA8JaW7ZQMlmXJrjMpF1M9HsWwzfT8TxAvSf9P0tTGfx4rY4qKzsjCf/+hS9tnvt8f3/k6LfYTNjYZ15SA4MxP8cSFhyPLdsCA/FNpjHD4QwfWPNqafCGD6x6Ir8HxjVjzfPoTaYp1URgQlJvidZNTtWM2pp8IYPuDYPjC03De050+cNS41xEOaEMVujsu98T0UWPn6ZwdSqlEzfwb+Mu0DX5mmXISE0zYnwjc7+knAkEkUa8nOg2U39yWCa3m9UTwDDVriTLVfjLcZpihSk8E0rPIahb7/12QRp9qkdGjxRHZt3cgz8L0vpis3tUNNV4luPGdyOGmxtRICyQrisiID/aFFOdubtpDLLGUecYIVeqLt6MEcGUxG+AZFiXxfrCQq4m8Z3XdtKBZDawis9wWBvVFjk09leHiOsbRYSMYnHZh+eWKhvFKtC84DXOzLLSi62yU/VIpcWn0KBZZobILqJ7yMHx34C8YqgkZw7/Yd4taGBk0G45UEdNiJadajY4LuplbABkzQOd88aCrG8hsM1mcwVQ6n1DexH7v8w+q7AKBA36quWIeX+5Kn0AEYnwR/XgRRmyBCmd5EfcWH2FpqoEAf7Hapq48lXeWjWRMhsG3IjqEZyML+CMuveYeY6aiu+1NH/BmMEwAQ57ZJW7F7dSlxN2pCfFkcE3lDkDy/gMioYQfHU7vyKd2++IuJrjBxkYftfb17EQ4/8pjwIbxEVi8WfpeyFcfS8Szpp2/ZTqpUA7GHakDXjahtr2KVYmsExosr/IsE/1oDVyA9utZhX3ZfFduoBMTsgGyh77VInoJ0KcYvCt+V5k4y3N5GivEg5DVcYVsiRafSKYHrmP+Wijcnwl5IvoEQxzXew8cASiTKDUODymqY7lMluNnior4wsrPdmqIr7n5EfnFd63qkuIO7uSfLC67OoYC/UtFJJIPkrgXcnckLJVzsakCYVXVRe9mFgNaSFFP5n++SQuIprnAYybZOzq/VS14Vk53R7jFLnPtozNXoULWuoNRLxXdQbn9/eIlm9FwGzGpZvtjpRLi3vuvVkXQzkgwECys6z3m0CqEkaW9G9DF2PTGMwFIyqravsjAhXWeI1DSEdTqwfUUzYW3Xl5K2I0T2oz//2H+jTYbGEjrEDeeXxemb/FrYA6Jv/tEZMJEUlV0sgJh/aJMsb/y1BpgIqLe4ad/hBRPcI/0WTPLh8vNUrwMp4r1mjdYHQ1k1DVkge9o3RkvWEOt2G/g74Dhuyuj+AsNma9Q0vWoP97cXiezFOmPxqpf3nJPNZ7IILvCHaFxnrA98OZ3j7k0r4VeK4O3oqxIwLl3j0mdBXUOALHrFRZfYF2TBoMihtPEaJpRcs8zSHNAnF1xgQrMKa6tRuoX2R+Kzc5AVuTKz7cGq9UA9KdbZ9pY3H8t9q4RFuVGAiWfu0uvX39rpS9NEhSAC4lf+NOFDjyTh1A9XGZgSGW+D55MZ/9HNAmCbRA4LMKBc37E+r5oIsmwkgR+gkchy3eAfm/tdKzR7qfV2n/ffM5Nmow+Z5jZ5K2/5haUZW1fIF5CcQ6RPT/hrfi/1meg+YBJ06pkXV6gns12hHxosJvmJNsQSkQOSUFUyaF64w8LiHQiQaxOMQuo4WXm2nU9BH9ZsovaB+bbkloAl4o/LoxZYiVRuA+oy9UxXWoe5CU22HNlitSK8dY58tLGMwRR+XFXguG5Xz8VPAYk2BI1hatI0bJhCcgLgL5UYmjHvLzz+20aMz5tNjrP3YjB+huofHEvmCLxQJBb1FAbzlVlXLSY8ZD4xiFiTBXkiILS9EAPDLqBrEs1RDe5eAS7EGmgUPouSTm365fINz1NfMvFek8ZjYQn3PyZiedhfzZqSrnby/l1t3DwekKWrX/L3RfSe5/0VnNTGs6evLmyuKnCAQ51BbDKq8objOIK6TYdBiYHY2x00JcvqjK1FpYx0PCn+k5uqa5O9eecUnhOIOoiNBYu6Y096ZaHOiEzF7JlPKAwJizx3u2imBlmFdw0TtuX3Ub+u+CtsHaCmgxJjCQ0tKDoQywS2+3U9r5GMyYSvUQmQyR66oU0o2HZ5wwe1xH3i9bk14Pb1UiZiSowVYSYuqLvFLEseWwfBlXJuXZgQVWyX778inQeyXDJs3iwbhUrXSWSop65a7CZEjO3DsrIv6pBY/HhMPoohDXUudIc90j1jhZh2EbT6++KPv4j+fjONs4m0YZhUrmnKdnDMQ55Nl10y69HV9HcgHCzOwEL74TPVs9ISwLkUGt0CAa/7ri2e8qow1ndICmnrp/2qf7oIeWScs4J3IS1QJAp8DEqi4GPWFkBdTvSOjZ+NnFzV9F8mkmi1IK25qjz3el1S3882xnCE/CcBdpjrcht/WYzx4dZlMdzEtZJGnUQB/a6CJ4OxUat3BSRHMleQsS1c1DoMR8CxG9vFb9s096oxjGzFisK+p+FiWXJQrTBakc8wpInxkJCWr5JXj6+LUihmFIP9dsakr5Jd/cP1pcAAA/vmnL/q3wx2gg3+k+xfO0zfVKWPgc0EQAERFAAHTorZuipBso8TnKlXYiAcfWuAC1riyAAQogC4KrApI+nlQIBakP1F6y4AA7CIGcWuYKCBDO8ghUdo4WqyDs4SFwgLYNTqq8ckw4kHRAoKV6f/PeIMsBUukn/VzoUK+1dYm2YrC4xkSuCx0pEcdVjF2ADbseYuAQ6TT9vYGByoEpHxFbGHzP+8afbgHa6uxH3H7gycCRzoIz38pAj2FOD/ct68X19QOkW2jXPRrX0okHRi6MCV0zkaYIg2QpijkgspZhynn7O2iIpYZY6jk5rdWlUrmM8JZSACq1E7b9Iz52kZ7fLvj8swujzb22h0BIgpWKFbCGmdZtyyIywVh1VUMDwZuONXosF2SYKQyXq+WXOPV+xF/QQWtTsA1ItBJ+pGPhdK0keF14GLwfgbcvFrb+/4JodBHCk6uAtMyP1+zrl9YcCZVGuIZbHKfZaTR0EikEJ1SbpiUnSfFrWM61kgtSY7U5ezrm+BdN0k9/cG1HGYG+Pwp4qlHpxv1GEIiMTos1C96C0fo02x2tlQAoR73BcgWsUD8xya+C33PrZtwyiBIIR6Fr70OYgJBgmZ4nou009/7298cOxXKqYQIdbsnBEp3VlMnbWwJ9UhnBA6epTJAAPMWWgL61aOyK4KbWFDcY68NcgOc80wRKkKRPhb8OfoA2dDI6xEhlWGjMXayDF9+pwE1+VtcUe4wOqcnTH1xnwICUNEyJ19KND/evMHtHwhu0jOfgQnALs8yjqz1zqAYAbLRgxWaf1wAxeEtOvyiDMXr7JfQb28yEkRYoDF1wpn5YL9Vreveycx7oyDQVOS491YJqdGQ8HPL3Ka/qsw1R8v2oflK+7jI5B7PvAD/aYJ9NFCusXKcW4RbfrmI1suaERmwxzMA7z/PqeH9zG8xvqRngnjbQUfKr5WiHvvEwNIW4rHZQQdosqyXT9Th0Vj88gEMkfCuUtLUBFILKF47Mb0IYHuQaDkjER6T+J/jjr3FIT5VGZUZhkuagRlqa6ZKhyIj5lbX2MAaQ02TI+ou2dPqGBovpwSnDtDJdx8hAFWS2bZrwY+dK5Lq52p0qK8cDswHulzMYMK5G40A5aXxuhLjrtfx5pa21TDSkK1y//lGQZdOoIDFGflOIocUDX7fTiMAL655uIQejB2kGw0NfGUFSVqhrqdrSvOQlZtgA7NATRI8/V4ycqc6mdRQ/lqCv/h7h0C8ggjUGDC8bQvzeu+axFRcAB4dRYB9v+yuEHPoxbBM1F4crUFZzvF5vffQ63GDabBAC+E+dFI8HlatC6vDN69ofQFJhYJITqTGaNKELHxPqe/54R7mTHbVHkpILKe3g58Aj3IGuIejQwTaf2V2ou6yyuexKSVGjiWmuHJutSBbZmlVV5zxZTHu2k0PPMIujWoiaruifX+8TIYz6zcUum5YSURMPMNXpaGb8MLBQqeBBmjSSXNiaKa2z7nOk/x56YpA3c0+DYqVdUapdLXu2tNIh96+6LoXSVJXssQsu8i4pZQHnARFwee0b5smVUc2zRYvTuQoEKxYQayTFzHV1fqn8HxAdhFBToe+a8TluyNDaFLNTNtF2/T7t77lE4QABPdnlLXd5d+EjQckRkCB5MqWhwRN9J2mKNjO7RZAyAIY0Ers/SRwxC8iVd0PVMNYA7eg+pj59JMlqFJmcb77kfRgdv3DGGadcKHHtEGaDeMMsGkDNIzWK/2/MM/36jgJTQXkVjLbaDqnBghOV/kfqknXFz+ebdeo1HBQeHKXENIKckUo1m6HmgtcxoDQEjEBtAdskm7LEN6XlzLvbwrCbyHb+ECvEQVI3LgwSbKUAiXtUbRNCy6JNJ4PzK1KOuOo/WP+sulSobkqqb7WvMIXKFcGRtEa9LPw9SgaA7t4kDRhYwM7MWPqhTFhrCWDf3xAgT0dy27C9Cl0T4WhNJD/3j/8RzTwaJMNPqzbnruH/pVDfbsHkC4qXCNpPLv5ULN/G5/qlWRnTnLt4VSWcXxuQw5KlOtiXERHqzM6cDotR9p1JZgKJgcuFJ2ejJC4IBwmW3VkM4Yrv0IMwSMo/kwfHvNU7SvkQb2NttTJl+aqUxRskU+Ad2vUMwe7JGPqxzwO0GmN5CWSrtybWqE35N4nGf93SWLxqSc4vGfg1Wi5EQ/HKwggcpwGq8f18M8Hc3VVX25/T1cfCxeDYp9X6a4QA9JU1D/EmtsRKSlKxURpxccrfGs3TpwowBn5pUBBYuzkOsoW7gohsP3S3+t1kT/FolWDJe/KIHPxrL4fFjkEewNw37b1jeU9hl6X/i4sjXiFqkdK1a1RHkcGHdtwpWwNpNXhnctm9o9kbLYT3pXz5iQx2ReUGlzSuih63xlvepKDLvlfqq7O+q6pv+DSaehf88XUkoPvE8IPGK1NFOTSkdsPvcvgxuq/4Hy9h4B61u0FVSw3SFydnvVCuiksoz97u0w4XfTwwKsE4GRB7jWPrjDpQRjzGZUbOn/jzJYjlBVI5vellspdrEbQ99o4V/lt7ILWSYvhzIo7FTAt8xBO1dgHDmM3tGOJeV99Vs1/7ELzcsYn6Ak+RMIS/q+ca8fzKvGDy6VG7B+75Ptg4bCue1XJmcWdoL76FS47+DX/HgtI/uKRovPfDhiuwm0Zu8J9JcB4Y07nx8zZXnMOEUQ3BZAlvqogRGqyxxgpFOr7mwLLRKDiWRaKeWfK7LuVmwLcW2VReYbsGxnp9Do3chETmXr6hPMTY0ILv3bt0IAZfemDkevahOSz1K3bDdv/4fn9pCpAasdLhzFG6464UoPYgbLHZl6oaeoPy+WSQ72lV2rng0Yzk8CY0VHYI+M/V2PLWvbOyYDuxOt9MTZSFH/DhxYk1FJ4bn0GRdvaCmAYeDUDg68D28FgqSn3xG7aGdkKvCEtFaV1SA2+Ndddl8ySDxaaiCMfUUUNpFQNYKC+UeqU7JYTNYumDSRbbIr8bMTD5T009+S6aRXcbFiSPX1GmoMhrvyFi/u5Sfg8WwxlpYJDfNYb714QyfyITxZFhW6XlbfepryYrPHsIpbbsJ3tzNE99r/GkqfnzihmG8gloiPW98OFq5P4XE4OqnbqJHL/g7IPmPaq6BkbCdpcTCfqR88ttAzRI4qg/E2jVVkeXUw4hMeErjKwAQVgFoYMKQ4PLFDvqw4N70Iq56m/1+QxnsslTR278v/QI9S19586V4kBvHJJlTkV5HvOSQlSGGMyIh66DE9FT5wKj28eELUdX1UFaQsZtvVbDpv2FZAh6CEAtKXOXBR4n31A4QxwflJfdLI5oWr9MqUYS50lvYjdXSRnc9eBA07YCyeodUu8117GQRg8ipqj2zCr6HdLFXaPGwj9Xr7cZrB4rvrHgB4fBc8oNYhfK+KS7SqIzdrXdvqV2rRGj5BLsBL0AT7BDRd9solNRfCksrF8bs2M+ofb/fuYZ9b7+v030UCgAx/QD6w779p4euBCqM7b2sjRQQByrcfizHDK3A48wQxL/Aw7KgKK/G88dPyoDgPn9kLZsi9HeGIWWu0Z+mdG/IUpZGu7Y66FUDmxbBQO8TDuWmXq1VNwKW588mFb5pFmEugKvdYabs510lvuVM96bPrRgMZ3hC7xGv/bmj2BMlHitRvbdhqlNJ8LolxGObzux4ZNPVlywrI9j2UC5Ha/Y6hXbt/EL1hxP7LK66cBwvwgEoZptWVN7Ne59fONRKE2QCzmtyYhdwX8wUp4SV67U2n+ZXUPRaJBRK42KEML1LuozYvy9p5Jhk3TdyZFtqnD9yS/+FifWWXgVg/65LkDgHqKU92Pf4Pdy99DQqPDttzxSbO5r9taKnLM1QTCZ7VJ4j6FJUNPi1Rkj4kihz9lcmtqwz761h3YmD0IEzfLS7fc8ga153euY8gIxPdKZ1uv8QAgKaDu0Pl+h9bgnIXcEmQypReF00u/kV+HYV9SoUfOdf/iCOKP2CyaytSyvYJQCwcZBWTiAxoaqRAd5K9cDPE4+ToU2ywBRXEZZQwayzKR7uPjJRDnaIGr2+3NRsdcDtQJBP5+ZZsIBF4bLUmeCqEceuujVroSa70rJU505esdSwWevLQPffW0p1iG/euehmvzalnQisQuh64mVWsSDQZabDAA22/lzW1sPHJYc2Ja6EYgJL8wE1gqtFquiFG2pUGVfGdXAMXSqn9FcIa0/pBzOJgzJnepdgLAkhUgnvGp2eAUFNe0u8cZDBaSF6mC+hriRSreX3ahyh7eKi8oUWOKyOetC4LpQhQoCU412SExqWWtQsmjICWlg8M2zZ4xh8oGWAv9qrJC6nV0m/FUTL8b1BvkG19giiYehggq5iBjn8uQ3SrMsE8f/DyNEN02MXqizaK9PWeSg/rHVG97zQzoBbBuaCqaYVWaPvR5F65mMVA9xX+mqkn3z1lXxtNy9VyC6TFeRpIMVmXXpO0kiEDzBmCc88PGmdF+7piQhkUWk/mxuhLtzbNlU27j4EC0LojpYe4KZgFbx3pmuLTRaiSSrGRh/yqacnCV7ogWHMD8Y40ZuqXeWC/jsPVhZohmKka4lZzYYLc6/sbeqD9RCV8EVef2hAXgc2DonXBJRmfnnUBcVYzaTgeBN6LKcD4CYPbSReGgz6+5yCPxVOR2Kkj6qeWDZHzykpJ6k0yRiqQ8rcHHj6u37mZfUUDhnrma6ZivC9f7cgRyqs+pxKHnZHAEa7PH9qfEExg98k/QUWaP+NsKfGfqVYVYmLsfJ9MsCCs+YYD99B5Og0GM2UsnLlmTgSY+E/5uQWukxOxL32hKceUd0Vu+VDHeSCo8s1L3KT27XpSUJpD2Q7PYMNkXLxAS6wkGPirsgvyxk2l3TqRfvDr2Tm8Fs+Gkq1kCEujDjjNonHFxJUowmxxGGXjiUO7to77zbe30GVg3DVD2J7bq/8P6O0yOwGfVCGgobryKJGA+WU6hHV8kXLj65flgfn49ZLLjs0Sgb0QPKdvNSehy3ivnFTEsx04eviFLBt+SWdl93GKm9LCWGTYzFXdIJbZ0rwSZCXL3lJmZcqGL+cFvbV+HGT/X/4cP00ZLi7VTiiJoEZA1lBFdX9N+9ll/BDZmzvmApsb5az6urznihBElBL6bi2Bf+fsUf8arTJNgVnbaRATqorIHzz5JeAivcm9Sy3NPcRAE/bTOpNKA8kgkORqHCYNWhu/WDUnZ6AlCai6jowZTrmJYG4EtOvcXNr0g2U3fBXtVhcNuT5hOnMdLr5O3RIdSCv6EHioKM6eD67BT+gT8U8CKd39jJWS7GgOvOJ+KA/F/Wc9ZIE8s0WNuHE/SmnopExbH1TA4/mITuNMKiTGuwsaKidlw/juok7PEDuoD5/w0pNU+orUCj4y7cAfcaId4AB1Kje7xTkt6TokKFeUIRhcQ/QAAyOfEGAAAGU+AAECgAWtfEAAUAOgtgQ+gI4zs4B0oHYBOatlC0wAAAAAAAAAAAAAAAAAAAAA=";
+let titleSkyTexture=null,titleSkyLoaded=0,titleRidges=[];
+const titleMatteMix={value:0};
+function buildTitleBackdrop(){
+  titleRidges=[];
+  if(TITLE_SKY_MATTE&&!titleSkyTexture){titleSkyTexture=new THREE.TextureLoader().load(TITLE_SKY_MATTE,()=>{titleSkyLoaded=1;});titleSkyTexture.generateMipmaps=false;titleSkyTexture.minFilter=THREE.LinearFilter;}
+  // Camera-plane atmosphere costs one draw. Faceted camp and heroes remain real scene meshes.
+  const sky=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{uMatte:{value:titleSkyTexture},uMix:titleMatteMix},
+    vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,.999,1.);}",
+    fragmentShader:"varying vec2 v;uniform sampler2D uMatte;uniform float uMix;float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}void main(){vec2 q=v-vec2(.77,.75);q.x*=.56;float r=length(q);float glow=exp(-r*r*58.);float moon=1.-smoothstep(.016,.022,r);float horizon=exp(-pow((v.y-.47)*4.,2.));float grain=hash(gl_FragCoord.xy)-.5;vec3 c=mix(vec3(.018,.040,.078),vec3(.074,.15,.21),horizon)+glow*vec3(.042,.112,.13)+moon*vec3(.36,.51,.50)+grain*.013;float sy=v.y>.755?.706+(v.y-.755)*1.4:.38+(v.y-.66)*(v.y>.66?3.43:1.33);vec2 uv=vec2(.09+.80*v.x,clamp(sy,0.,1.));vec3 matte=texture2D(uMatte,uv).rgb;gl_FragColor=vec4(mix(c,matte,uMix),1.);}"}));
+  sky.frustumCulled=false;sky.renderOrder=-12;titleCamp.add(sky);
+  const makeRidge=(z,base,spikes,color)=>{
+    const line=[[-65,base],...spikes,[65,base]],points=[];
+    for(let i=1;i<line.length;i++){const [a,b]=line[i-1],[c,d]=line[i];points.push(a,-10,z,c,-10,z,a,b*.68,z,a,b*.68,z,c,-10,z,c,d*.68,z);}
+    const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+    const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,fog:false}));titleCamp.add(m);titleRidges.push(m);
+  };
+  makeRidge(-43,5,[[-30,12],[-23,16],[-18,11],[-12,18],[-6,14],[1,20],[6,15],[13,17],[23,12],[28,15]],0x223e52);
+  makeRidge(-35,3,[[-31,12],[-18,8],[-13,11],[-6,7],[2,11],[8,6],[14,10],[22,8],[35,13]],0x192e45);
+}
+function makeTitleLantern(){
+ const g=new THREE.Group();
+ addVoxelDetails(g,[[.92,.14,.82,0x362b35,0,0,0],[.80,.15,.76,0x3a3946,0,.94,0],
+   [.70,.08,.69,0xbd7a49,0,.80,0],[.66,.08,.65,0x985b37,0,.09,0]]);
+ for(const x of [-.32,.32])for(const z of [-.31,.31])g.add(vbox(.083,.73,.085,0x5e3f38,x,.44,z));
+ const core=new THREE.Mesh(new THREE.BoxGeometry(.52,.56,.52),new THREE.MeshBasicMaterial({color:0xffb35e}));core.position.y=.43;g.add(core);
+ const glass=new THREE.Mesh(new THREE.BoxGeometry(.60,.62,.60),new THREE.MeshBasicMaterial({color:0xffd18c,transparent:true,opacity:.22,depthWrite:false}));glass.position.y=.43;g.add(glass);
+ const loop=new THREE.Mesh(new THREE.TorusGeometry(.21,.028,5,8),new THREE.MeshBasicMaterial({color:0xa87554}));loop.position.y=1.08;g.add(loop);
+ return g;
+}
 function renderTitleCamp(t){
   // Bounded presentation scene, independent from resource/collision/save state.
   const level=titleSavePreview?.state.baseLevel||3;
@@ -1466,14 +2220,22 @@ function renderTitleCamp(t){
   if(titleCamp&&sceneKey!==titleSceneKey){disposeObject(titleCamp);titleCamp=null;titleResidents=[];}
   if(!titleCamp){
     titleSceneKey=sceneKey;
-    titleCamp=new THREE.Scene();titleCamp.background=new THREE.Color(0x17394d);titleCamp.fog=new THREE.Fog(0x17394d,26,57);
-    titleCamera=new THREE.PerspectiveCamera(39,1,.1,100);
-    titleCamp.add(new THREE.HemisphereLight(0x9dc9ec,0x152b3d,.95));
-    const moon=new THREE.DirectionalLight(0xa9d4ed,.95);moon.position.set(-9,14,-4);titleCamp.add(moon);
-    const ground=box(100,.9,100,0x628ba4);ground.position.y=-.08;titleCamp.add(ground);
-    const road=box(5,.03,28,0x96aeb8);road.position.set(.6,.39,5);road.rotation.y=-.16;titleCamp.add(road);
+    titleCamp=new THREE.Scene();titleCamp.background=new THREE.Color(0x102a43);titleCamp.fog=new THREE.Fog(0x102a43,22,55);
+    titleCamera=new THREE.PerspectiveCamera(41,1,.1,100);
+    if(coldVillageArt())buildTitleBackdrop();
+    titleCamp.add(new THREE.HemisphereLight(0xbddef9,0x172034,1.10));
+    const moon=new THREE.DirectionalLight(0x80b0e7,.93);moon.position.set(6,13,-9);titleCamp.add(moon);
+    const ground=box(100,.9,100,0x58799d);ground.position.y=-.08;
+    if(coldVillageArt()){
+      ground.material.transparent=true;ground.material.depthWrite=false;ground.renderOrder=-1;
+      ground.material.onBeforeCompile=sh=>{
+        sh.vertexShader="varying float roadDepth;\n"+sh.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nroadDepth=position.z;");
+        sh.fragmentShader="varying float roadDepth;\n"+sh.fragmentShader.replace("#include <dithering_fragment>","#include <dithering_fragment>\ngl_FragColor.a*=smoothstep(-46.,-23.,roadDepth);");
+      };
+    }titleCamp.add(ground);
+    const road=box(5,.03,28,0x728e9d);road.position.set(.6,.39,5);road.rotation.y=-.16;titleCamp.add(road);
     // The same hall and homes used during play; this vista is not a fabricated run.
-    const hall=makeCampCoreModel(level);hall.position.set(1.6,0,-2.3);hall.scale.setScalar(1.6);titleCamp.add(hall);
+    const hall=makeCampCoreModel(level);hall.position.set(2.65,0,-4.6);hall.scale.setScalar(1.5);titleCamp.add(hall);
     const shownDay=titleSavePreview?.state.day||4;
     const homeCount=titleSavePreview?Math.min(5,(shownDay>=2||level>=2?2:0)+(shownDay>=3||level>=3?1:0)+(shownDay>=4||level>=3?1:0)+(shownDay>=5||level>=4?2:0)):4;
     const homes=[[-4,-2,1.45],[-3,-6,1.55],[4,-6,1.65],[6,-1,1.4],[1,-9,1.45]];
@@ -1482,16 +2244,27 @@ function renderTitleCamp(t){
       home.traverse(o=>{if(o.isMesh&&o.material.color?.getHex()===0xffc968){o.material.emissive=new THREE.Color(0xff9436);o.material.emissiveIntensity=1.4;}});
       const snow=box(2.25,.14,2.15,0xbddee7);snow.position.set(x,(i===0&&level===1?1.44:1.86)*scale,z);titleCamp.add(snow);
     }
-    const hearth=copyTitleModel(fireGroup);hearth.position.set(-1.3,0,1);hearth.scale.setScalar(1.85);hearth.traverse(o=>{if(o.isPointLight)o.intensity=0;});titleCamp.add(hearth);
-    titleWarmLight=new THREE.PointLight(0xff8a30,7,15,1.35);titleWarmLight.position.set(-1.3,2.4,1.7);titleCamp.add(titleWarmLight);
-    titleFlame=new THREE.Group();titleFlame.position.set(-1.3,1.7,1);
-    for(const [w,h,c,y] of [[.78,1.8,0xf87920,.05],[.53,1.55,0xffbd52,.27],[.3,1.13,0xffec9e,.39]]){const f=new THREE.Mesh(new THREE.ConeGeometry(w,h,4),new THREE.MeshBasicMaterial({color:c}));f.position.y=y;titleFlame.add(f);}titleCamp.add(titleFlame);
-    const glow=new THREE.Mesh(new THREE.PlaneGeometry(11,11),new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 v;void main(){float a=1.-smoothstep(.05,.5,length(v-.5));gl_FragColor=vec4(1.,.55,.2,a*.54);}'}));glow.rotation.x=-Math.PI/2;glow.position.set(-1.3,.44,1);titleCamp.add(glow);
+    const hearth=copyTitleModel(fireGroup);hearth.position.set(-2.2,0,.47);hearth.scale.setScalar(1.7);hearth.traverse(o=>{if(o.isPointLight)o.intensity=0;});titleCamp.add(hearth);
+    titleWarmLight=new THREE.PointLight(0xff9a49,11,18,1.36);titleWarmLight.position.set(-2.5,2.6,1.8);titleCamp.add(titleWarmLight);
+    titleFlame=new THREE.Group();titleFlame.position.set(-2.2,1.62,.47);
+    if(coldVillageArt()){for(let i=0;i<5;i++){const f=forgeFlameShape(i);f.rotation.y=i*.76;f.scale.setScalar(1.31);f.material.uniforms.uHeat.value=.91;titleFlame.add(f);}}
+    else for(const [w,h,c,y] of [[.78,1.8,0xf87920,.05],[.53,1.55,0xffbd52,.27],[.3,1.13,0xffec9e,.39]]){const f=new THREE.Mesh(new THREE.ConeGeometry(w,h,4),new THREE.MeshBasicMaterial({color:c}));f.position.y=y;titleFlame.add(f);}titleCamp.add(titleFlame);
+    const glow=new THREE.Mesh(new THREE.PlaneGeometry(11,11),new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 v;void main(){float a=1.-smoothstep(.05,.5,length(v-.5));gl_FragColor=vec4(1.,.55,.2,a*.54);}'}));glow.rotation.x=-Math.PI/2;glow.position.set(-2.2,.44,.47);titleCamp.add(glow);
+    titleLantern=null;titleAsh=null;titleHeroLamp=null;
+    if(coldVillageArt()){
+      const warm=titleLantern=makeTitleLantern();warm.position.set(3.32,2.07,2.65);warm.scale.setScalar(.62);titleCamp.add(warm);
+      const holder=box(.16,3.3,.16,0x3f3b48);holder.position.set(3.95,2.06,2.6);titleCamp.add(holder);
+      const rail=box(.81,.12,.14,0x6b5347);rail.position.set(3.65,2.83,2.63);titleCamp.add(rail);
+      titleHeroLamp=new THREE.PointLight(0xffcd8d,13,11,1.37);titleHeroLamp.position.set(3.13,3.3,5.3);titleCamp.add(titleHeroLamp);
+      const ashG=new THREE.BufferGeometry();ashG.setAttribute("position",new THREE.Float32BufferAttribute(new Float32Array(42*3),3));
+      titleAsh=new THREE.Points(ashG,new THREE.PointsMaterial({color:0xffbd74,size:.079,transparent:true,opacity:.78,depthWrite:false,blending:THREE.AdditiveBlending}));
+      titleAsh.frustumCulled=false;titleAsh.renderOrder=4;titleCamp.add(titleAsh);
+    }
     for(const [x,z,rotation] of [[-6,3,.32],[5,3,-.25]]){const wall=makeWallModel(5,6);wall.position.set(x,.1,z);wall.rotation.y=rotation;wall.scale.setScalar(.8);titleCamp.add(wall);}
     const tower=makeTurretModel(1);tower.position.set(6,.4,-4);titleCamp.add(tower);
     // Existing parka character, with real limbs animated and wood carried home.
-    for(let i=0;i<(titleSavePreview?Math.min(3,shownDay):3);i++){
-      const person=copyTitleModel(player);person.scale.setScalar(i===0?.92:.68);person.position.set(-.2,.5,3+i);titleCamp.add(person);
+    for(let i=0;i<(coldVillageArt()?2:titleSavePreview?Math.min(3,shownDay):3);i++){
+      const person=copyTitleModel(player);person.scale.setScalar(i===0?(coldVillageArt()?2.16:.92):.62);person.position.set(-.2,.5,3+i);titleCamp.add(person);
       const legs=person.children.filter(o=>o.isMesh&&Math.abs(o.position.y-.66)<.01);
       const arms=person.children.filter(o=>o.isMesh&&Math.abs(o.position.y-1.3)<.01);
       if(i===1){const log=box(1,.23,.25,0x9b6740);log.position.set(0,1.1,.55);person.add(log);}
@@ -1508,25 +2281,28 @@ function renderTitleCamp(t){
     for(let i=0;i<160;i++){positions[i*3]=(i*13.731%40)-20;positions[i*3+1]=(i*7.127%15);positions[i*3+2]=(i*3.713%34)-17;}
     snowGeometry.setAttribute('position',new THREE.BufferAttribute(positions,3));titleSnow=new THREE.Points(snowGeometry,new THREE.PointsMaterial({color:0xc6e8f3,size:.13,transparent:true,opacity:.72,depthWrite:false}));titleCamp.add(titleSnow);
   }
+  titleMatteMix.value=titleSkyLoaded;for(const m of titleRidges)m.visible=!titleSkyLoaded;
   const motion=settings.motion&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const time=motion?t:0;
   const size=renderer.getSize(new THREE.Vector2());
   titleCamera.aspect=camera.aspect;
-  titleCamera.position.set(7+(motion?Math.sin(t*.075)*.35:0),12.5,27);
-  titleCamera.lookAt(.25,3,-1.3);
+  titleCamera.position.set(4.8+(motion?Math.sin(t*.075)*.29:0),7.05,22.25);
+  titleCamera.lookAt(.46,3.6,-.35);
   titleCamera.clearViewOffset();
   // Keep the living scene between the logo and controls at both phone sizes.
   titleCamera.setViewOffset(size.x,size.y,0,size.y*.025,size.x,size.y);
   titleCamera.updateProjectionMatrix();
-  titleFlame.scale.y=1+Math.sin(time*5)*.09;titleWarmLight.intensity=7+Math.sin(time*5)*.4;
+  if(coldVillageArt())for(const node of titleFlame.children)node.material.uniforms.uTime.value=time;
+  titleFlame.scale.y=1+Math.sin(time*5)*.09;titleWarmLight.intensity=11+Math.sin(time*5)*.7;if(titleHeroLamp)titleHeroLamp.intensity=13+Math.sin(time*4.1)*.42;
   for(const {person,legs,arms,i} of titleResidents){
     const a=time*.22+i*2.1,walk=i!==0;
-    person.position.set(walk?Math.sin(a)*3.2:.5,.48+(walk?Math.abs(Math.sin(time*5+i))*.055:0),walk?Math.cos(a)*2.4+.4:3.4);
-    person.rotation.y=walk?Math.atan2(Math.cos(a)*3.2,-Math.sin(a)*2.4):-2.45;
+    person.position.set(walk?.35+Math.sin(a)*2.9:.67,.48+(walk?Math.abs(Math.sin(time*5+i))*.055:0),walk?Math.cos(a)*2.1-2.8:5.03);
+    person.rotation.y=walk?Math.atan2(Math.cos(a)*3.2,-Math.sin(a)*2.4):coldVillageArt()?.62:-2.45;
     person.rotation.z=walk?0:Math.sin(time*2)*.015;
     for(let j=0;j<legs.length;j++)legs[j].rotation.x=walk?Math.sin(time*5+i+j*Math.PI)*.38:0;
-    for(let j=0;j<arms.length;j++)arms[j].rotation.x=walk?Math.sin(time*5+i+j*Math.PI)*-.28:-.35;
+    for(let j=0;j<arms.length;j++){arms[j].rotation.x=walk?Math.sin(time*5+i+j*Math.PI)*-.28:(j===1?-.47:-.23);if(!walk&&j===1)arms[j].rotation.z=-.22;}
   }
+  if(titleAsh){const ash=titleAsh.geometry.attributes.position;for(let i=0;i<ash.count;i++){const life=(time*.39+i*.127)%1,r=.22+i%6*.106;ash.setXYZ(i,-2.2+Math.sin(i*2.71)*r+life*1.48,1.84+life*3.65,.47+Math.cos(i*2.11)*r-.34*life);}ash.needsUpdate=true;}
   const p=titleSnow.geometry.attributes.position;
   for(let i=0;i<p.count;i++){p.setXYZ(i,((i*13.731+time*2.2)%40)-20,15-((i*7.127+time*1.4)%15),(i*3.713%34)-17);}p.needsUpdate=true;
   renderer.render(titleCamp,titleCamera);
@@ -1608,7 +2384,7 @@ function buildSnowHorizon() {
     defs.push([Math.cos(a)*100,h+1,Math.sin(a)*100,9,3,9,0xd4e6ed]);
   }
   for(let i=0;i<132;i++){
-    const side=i%4,along=-32+(i%33)*2.0,offset=29.5+rand(i+1200)*10;
+    const side=i%4,along=-32+(i%33)*2.0,offset=(coldVillageArt()?32.5:29.5)+rand(i+1200)*10;
     const x=side<2?along:(side===2?offset:-offset),z=side<2?(side===0?offset:-offset):along;
     const h=2.6+rand(i+1500)*2.1;
     defs.push([x,.75,z,2.3,.5,2.1,0xe5f0eb],[x,1.5,z,.48,2.1,.48,0x5b706c]);
@@ -1618,7 +2394,8 @@ function buildSnowHorizon() {
     if(i%3===0)defs.push([x-1.1,.75,z-.7,1.4,1.1,1.3,0x76939f],[x-1.1,1.34,z-.7,1.5,.2,1.4,0xeaf4ed]);
   }
   // Boundary markers share the scenery draw, rather than adding 72 draw calls.
-  for(let i=-24;i<=24;i+=6)for(const [x,z] of [[i,27.8],[i,-27.8],[27.8,i],[-27.8,i]]){
+  const fieldEdge=coldVillageArt()?31.3:27.8;
+  for(let i=-24;i<=24;i+=6)for(const [x,z] of [[i,fieldEdge],[i,-fieldEdge],[fieldEdge,i],[-fieldEdge,i]]){
     defs.push([x,.9,z,.22,1.05,.22,0x64818a],[x,1.5,z,.42,.18,.42,0xf0efe0]);
     const side=Math.abs(x)>27, h=.35+rand(i+2300)*.4;
     defs.push([x+(side?Math.sign(x)*.45:0),.48+h/2,z+(side?0:Math.sign(z)*.45),side?2.3:4.6,h,side?4.6:2.3,0xd6e7e8]);
@@ -1632,27 +2409,81 @@ function buildSnowHorizon() {
   // A compact stone hearth and worn paths, not a flat circular clearing.
   const hearth=[];
   const add=(x,y,z,w,h,d,c)=>hearth.push([x,y,z,w,h,d,c]);
-  add(0,.555,0,4.7,.1,4.1,0xa3a19a);
-  add(0,.63,0,3.4,.18,3.2,0x4d6870);
-  add(0,.755,0,2.9,.1,2.7,0x7b8274);
-  for(const sign of [-1,1])for(let j=0;j<4;j++){
+  if(!coldVillageArt()){add(0,.555,0,4.7,.1,4.1,0xa3a19a);add(0,.63,0,3.4,.18,3.2,0x4d6870);add(0,.755,0,2.9,.1,2.7,0x7b8274);}
+  if(coldVillageArt())buildFrostHearthDressing(scenicWorld);
+  if(!coldVillageArt())for(const sign of [-1,1])for(let j=0;j<4;j++){
     const z=sign*(2.7+j*.9);
-    add(Math.sin(j*2)*.09,.54,z,1.45,.065,1.2,0xc7c7b7);
+    if(coldVillageArt()){
+      for(const k of [-1,1])add(k*.33+Math.sin(j*2)*.12,.53,z,(j%2?.56:.64),.05,.67,k>0?0x758b92:0x839aa4);
+    }else add(Math.sin(j*2)*.09,.54,z,1.45,.065,1.2,0xc7c7b7);
     for(const side of [-1,1]){
-      add(side*(.94+j*.035),.65,z,.48,.26,1.25,0xdcebea);
+      if(coldVillageArt()&&j%2)continue;
+      add(side*(.94+j*.035),.65,z,.48,.26,coldVillageArt()?.72:1.25,0xdcebea);
       add(side*(1.03+j*.035),.81,z,.56,.1,1.15,0xf4f7ee);
     }
   }
-  for(let i=0;i<12;i++){
+  if(!coldVillageArt())for(let i=0;i<12;i++){
     const a=i*Math.PI/6,x=Math.cos(a)*2.8,z=Math.sin(a)*2.6;
     if(Math.abs(x)<1.2)continue;
     add(x,.7,z,1,.35,.8,0xd4e6e7);add(x,.92,z,.95,.13,.78,0xf1f7ef);
   }
-  // A single purposeful wood store at the hearth's side.
+  if(!hearth.length)return;
   const masonry=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial(),hearth.length);
   hearth.forEach(([x,y,z,w,h,d,c],i)=>{dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(0,0,0);dummy.updateMatrix();masonry.setMatrixAt(i,dummy.matrix);masonry.setColorAt(i,new THREE.Color(c));});
   masonry.instanceMatrix.needsUpdate=true;masonry.computeBoundingSphere();scenicWorld.add(masonry);
 
+}
+function refreshBasinDressing(){
+  if(basinDressing){disposeObject(basinDressing);basinDressing=null;}
+  if(!openBasinMode())return;
+  const g=basinDressing=new THREE.Group();scene.add(g);
+  // Below boot height, no changes to routes or to resource/navigation maps.
+  const pebbles=[];
+  const put=(x,z,rx,rz,h,color,twist=0,lift=0)=>pebbles.push([x,.501+h*.46+lift,z,rx,h,rz,color,twist]);
+  for(const a of [[-5.8,-10.0,1.6,.66],[-6.9,-11.0,1.4,.72],[-7.2,-12.3,1.45,.88],[-5.5,-12.35,1.2,.68],[-4.7,-11.8,.85,.62]]) {
+    put(a[0]-1.85,a[1]-1.38,a[2]*.90,a[3],.19,0x7b969f,.41);put(a[0]-1.72,a[1]-1.47,a[2]*.85,a[3]*.92,.079,0xd7e4e3,.36,.17);
+  }
+  for(const i of [0,1,2,3,4,5,6,7,8,9,10,11,12]){
+    const z=-(2+i*1.16),cx=.62*Math.sin(-z*.151)-.26*Math.sin(-z*.51);
+    for(const q of [-1,1])if((i*7+q+8)%5!==0)put(cx+q*(1.78+.16*Math.sin(i*1.8)),z,.57+(i%3)*.18,.31+(i%4)*.07,.09+(i%4)*.025,[0x8a9b9c,0xa7b5b3,0xd0dbd8][i%3],i*.77);
+  }
+  for(const a of [[7.8,-8.6],[8.9,-9.1],[9.6,-10.5],[9.1,-11.7],[10.8,-11.6],[11.55,-10.6]]){
+    put(a[0],a[1],1.65,.72,.022,0x658b9a,.63);put(a[0]+.36,a[1]-.24,1.15,.28,.025,0xa3c4cc,.64);
+  }
+  const inst=new THREE.InstancedMesh(new THREE.CylinderGeometry(.64,1,1,6),new THREE.MeshLambertMaterial(),pebbles.length),o=new THREE.Object3D();
+  pebbles.forEach(([x,y,z,w,h,d,c,r],i)=>{o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.set(0,r,0);o.updateMatrix();inst.setMatrixAt(i,o.matrix);inst.setColorAt(i,new THREE.Color(c));});
+  inst.instanceMatrix.needsUpdate=true;inst.computeBoundingSphere();g.add(inst);
+}
+function buildFrostHearthDressing(parent){
+  // Wind-scoured fieldstone, never added to pathing or save maps.
+  const cobbles=[],stone=(x,z,w,h,d,c,r)=>cobbles.push([x,.51+h*.48,z,w,h,d,c,r]);
+  for(let i=0;i<14;i++){
+    const a=i*2.39996,r=1.29+.34*(i%5),x=Math.cos(a)*r,z=Math.sin(a)*r;
+    stone(x,z,.36+(i%4)*.095,.055+(i%3)*.018,.42+(i%3)*.095,[0x657479,0x868b83,0x5b676f,0x778890][i%4],a);
+  }
+  for(let k=0;k<10;k++){
+    const i=k>>1,sign=k%2?1:-1;
+    stone(sign*(.29+(i%3)*.12)+.12*Math.sin(i*2),2.17+i*.66,.42+(i%4)*.08,.036+(i%3)*.014,.38+(i%2)*.17,[0x667786,0x758387,0x4d6170][i%3],.4*k);
+  }
+  for(let k=0;k<8;k++){
+    const a=1.15+k*.85;
+    stone(Math.cos(a)*3.14,Math.sin(a)*2.62,.71+(k%4)*.13,.075+(k%3)*.06,.44+(k%4)*.15,[0xd0e0e0,0xb6c8d4,0xe3e6db][k%3],a);
+  }
+  const rocks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.91,1,1,6),new THREE.MeshLambertMaterial(),cobbles.length),d=new THREE.Object3D();
+  cobbles.forEach(([x,y,z,w,h,dp,c,r],i)=>{d.position.set(x,y,z);d.scale.set(w,h,dp);d.rotation.set(0,r,0);d.updateMatrix();rocks.setMatrixAt(i,d.matrix);rocks.setColorAt(i,new THREE.Color(c));});
+  rocks.instanceMatrix.needsUpdate=true;rocks.computeBoundingSphere();parent.add(rocks);
+  // Store of split birch and a worn windbreak explains why the fire is here.
+  const rack=new THREE.Group();rack.position.set(-2.67,0,-1.92);rack.rotation.y=-.15;parent.add(rack);
+  addVoxelDetails(rack,[[2.72,.14,.90,0x594b46,0,.66,0],[.15,1.56,.19,0x68504a,-1.14,1.38,-.36],[.15,1.56,.19,0x765c4e,1.14,1.38,-.36],
+    [2.63,.17,.26,0x5d4840,0,2.10,-.34],[2.75,.09,.40,0xa8bdc5,0,2.216,-.34],[.08,.82,.10,0xac7b5c,1.17,1.38,.03],
+    [.19,.22,.18,0xa36b49,-.96,1.79,.01],[.19,.19,.18,0xad7554,1.06,1.90,.03]]);
+  const cloth=new THREE.BufferGeometry();cloth.setAttribute("position",new THREE.Float32BufferAttribute([-1.02,2.02,-.28,-.49,1.47,-.16,-.07,2.00,-.285,-.49,1.47,-.16,.06,1.33,-.19,-.07,2.00,-.285,-.07,2.0,-.285,.06,1.33,-.19,1.02,1.98,-.27,.06,1.33,-.19,.97,1.49,-.10,1.02,1.98,-.27],3));cloth.computeVertexNormals();
+  rack.add(new THREE.Mesh(cloth,new THREE.MeshLambertMaterial({color:0x7c4540,side:THREE.DoubleSide})));
+  for(let i=0;i<9;i++){
+    const log=new THREE.Mesh(new THREE.CylinderGeometry(.14,.18,.73+(i%3)*.07,5),[new THREE.MeshLambertMaterial({color:i%3===0?0x7f5848:0x574746}),new THREE.MeshLambertMaterial({color:0xa78762}),new THREE.MeshLambertMaterial({color:0xaa8362})]);
+    log.position.set((i%5-2)*.38,(i<5?.79:1.08),.02);log.rotation.set(1.50,0,(i%4-1.5)*.055);rack.add(log);
+  }
+  const lantern=makeTitleLantern();lantern.scale.setScalar(.39);lantern.position.set(1.18,1.71,-.09);rack.add(lantern);
 }
 function impactPulse(x,z,color=0xffcf82,size=2) {
   if(impactRings.length>=12)return;
@@ -1674,7 +2505,7 @@ function restoreBuildingOcclusion(){
 }
 function updateBuildingOcclusion(dt){
  const points=[pPos.clone().add(new THREE.Vector3(0,.8,0)),pPos.clone().add(new THREE.Vector3(0,1.9,0))];
- if(phase==='night')points.push(...enemies.filter(enemyTargetable).filter(e=>e.model.g.position.distanceTo(pPos)<playerWeapon().range).sort((a,b)=>a.model.g.position.distanceTo(pPos)-b.model.g.position.distanceTo(pPos)).slice(0,3).map(enemyAimPoint));
+ if(phase==='night'||openingVillageLoop()&&introStep===1)points.push(...enemies.filter(enemyTargetable).filter(e=>e.model.g.position.distanceTo(pPos)<playerWeapon().range).sort((a,b)=>a.model.g.position.distanceTo(pPos)-b.model.g.position.distanceTo(pPos)).slice(0,3).map(enemyAimPoint));
  if(survivalEnabled&&phase==='night'&&harvestTool){player.updateMatrixWorld(true);points.push(harvestTool.getWorldPosition(new THREE.Vector3()));}
  const rays=points.map(p=>({ray:new THREE.Ray(camera.position.clone(),p.clone().sub(camera.position).normalize()),distance:p.distanceTo(camera.position)}));
  const obscuring=new Set(),bounds=new THREE.Box3(),hit=new THREE.Vector3();
@@ -1713,7 +2544,10 @@ function updatePresentation(dt) {
     if(q>=1){disposeObject(a.ring);impactRings.splice(i,1);}
   }
   updateWallConnections();
-  const visiblePads=buildPads.filter(p=>padReady(p)&&!p.built&&!p.constructing&&(introStep>=4||(introStep===2&&p.index===12))).sort((a,b)=>distanceToDefense(a.type,a.x,a.z)-distanceToDefense(b.type,b.x,b.z)).slice(0,3);
+  const availablePads=buildPads.filter(p=>padReady(p)&&!p.built&&!p.constructing&&(introStep>=4||(introStep===2&&p.index===12))).sort((a,b)=>distanceToDefense(a.type,a.x,a.z)-distanceToDefense(b.type,b.x,b.z));
+  const focusedNorth=basinNorthWatch()&&phase==="day"&&(basinNorthPreview()||quickTargetId==="north:plan");
+  const targetPad=focusedNorth?availablePads.find(p=>p.index===2):availablePads.find(p=>p.tag===actionFocus?.tag||quickTargetId==="equipment:"+p.index||quickTargetId==="build:"+p.index);
+  const visiblePads=coldVillageArt()?[(targetPad||availablePads[0])].filter(Boolean):availablePads.slice(0,3);
   for(const p of buildPads)p.g.visible=visiblePads.includes(p)&&!(contextChoice?.index===p.index&&contextChoice.type!==p.type)&&phase==='day'&&!p.built&&!p.constructing&&Math.hypot(pPos.x-p.x,pPos.z-p.z)<9&&(introStep>=4||(introStep===2&&p.index===12));
   for(const [k,g] of wallDecorObjs){
     if(!g.userData.gates)continue;
@@ -1732,31 +2566,70 @@ function resetPresentation(){
   arrivalModels.forEach(a=>a.g.scale.copy(a.scale));arrivalModels.length=0;
   guideLastStep=-1;guideCelebrateUntil=0;
 }
+function introActionCue(mode){
+  switch(mode){
+    case "chop": return ["木のそばで止まろう", "近づくと、木が手に入る"];
+    case "move-to-tower": return ["矢の塔をたてよう", "「塔」のしるしまで進む"];
+    case "release": return ["指をはなそう", "止まると「たてる」が出る"];
+    case "build": return ["矢の塔をたてる", "木材 "+(getBuildCost(firstWatchPost()).wood||0)];
+    case "finish": return ["塔から少しはなれよう", "はなれると、塔が完成する"];
+    case "return": return ["火のそばに戻ろう", "「火」のしるしまで進む"];
+    default: return ["木まで進もう", "画面にふれたまま、指を動かす"];
+  }
+}
 function updateIntroGuide(){
   const el=$('introCard'),active=running&&introStep<4;
-  el.hidden=!active;
+  const viewport=$('gameViewport'),book=coldVillageArt()&&openingVillageLoop(),warning=book&&running&&introStep===4&&phase==='day';
+  el.hidden=!active&&!warning;
+  $('lessonStatus').hidden=!(active&&book&&introStep!==1);
+  if(active&&book)$('lessonWoodCount').textContent=wood|0;
   $('gameViewport').setAttribute('data-intro',active?'true':'false');
-  if(!active)return;
+  if(warning){
+    viewport.dataset.onboarding='warning';el.dataset.step='4';
+    $('lessonCount').hidden=false;$('lessonCount').textContent=Math.max(1,Math.ceil(phaseT))+'秒';
+    $('introNumber').textContent='まもなく夜';
+    $('introTitle').textContent='オオカミが来る';
+    $('introHelp').textContent='火のそばで守ろう';
+    $('lessonGlyphUse').setAttribute('href','#fx-wolf');
+    $('gestureGuide').hidden=true;return;
+  }
+  $('lessonCount').hidden=true;
+  if(!active){delete viewport.dataset.onboarding;$('gestureGuide').hidden=true;return;}
+  const firstRaid=survivalEnabled&&introStep===1;
+  el.dataset.openingRaid=String(firstRaid);
+  if(firstRaid){
+    $('introNumber').textContent='急襲';
+    $('introTitle').textContent='狼が炉へ！';
+    $('introHelp').textContent='指を滑らせて近づく。斧で迎撃。';
+    $('gestureGuide').hidden=true;
+    return;
+  }
   const step=introStep<2?0:introStep===2?1:2;
   if(guideLastStep!==step){
     if(guideLastStep>=0){guideCelebrateUntil=gameElapsed+1.2;sfx('complete');}
     guideLastStep=step;
   }
-  const close=objectiveTarget&&Math.hypot(pPos.x-objectiveTarget.x,pPos.z-objectiveTarget.z)<1.4;
   const assembling=constructionSites.some(s=>s.p.type==='turret');
-  const titles=['木に近づこう',assembling?'建築中':close?'建築ボタンをタップ':'矢塔の形へ','炉へ戻ろう'];
-  const notes=['指を滑らせて移動',assembling?'少し離れると完成':close?'指を離す → タップ・木材40':'矢塔のそばへ移動','最初の夜を迎えよう'];
-  $('introNumber').textContent=`${step+1} / 3`;
-  $('introTitle').textContent=gameElapsed<guideCelebrateUntil?(step===1?'採集できた！':'矢塔が完成！'):titles[step];
-  $('introHelp').textContent=notes[step];
-  const hand=$('gestureGuide');hand.hidden=step===2||assembling;
-  hand.setAttribute('data-release',close?'true':'false');
+  const buildReady=step===1&&!assembling&&["build:12","equipment:12"].includes(quickTargetId)&&!$('quickDock').hidden&&$('quickAction').dataset.blocked!=='true';
+  const treeClose=step===0&&objectiveTarget&&Math.hypot(pPos.x-objectiveTarget.x,pPos.z-objectiveTarget.z)<HARVEST_RADIUS;
+  const towerClose=step===1&&objectiveTarget&&Math.hypot(pPos.x-objectiveTarget.x,pPos.z-objectiveTarget.z)<1.5;
+  const mode=step===0?(treeClose?"chop":"move-to-tree"):step===1?(assembling?"finish":buildReady?"build":towerClose&&joyId!==null?"release":"move-to-tower"):"return";
+  $('gameViewport').dataset.onboarding=mode;
+  const [title,help]=introActionCue(mode);
+  el.dataset.step=String(step+1);
+  $('lessonGlyphUse').setAttribute('href','#fx-'+['tree','tower','fire'][step]);
+  $('introNumber').textContent='村を守って、朝をむかえよう';
+  $('introTitle').textContent=title;
+  $('introHelp').textContent=help;
+  const hand=$('gestureGuide');hand.hidden=book||mode==="chop";
+  if(book)return;
+  hand.setAttribute('data-release',String(mode==='release'));
   if(objectiveTarget){
     const rect=renderer.domElement.getBoundingClientRect(),v=new THREE.Vector3(objectiveTarget.x,1.5,objectiveTarget.z).project(camera);
     hand.style.left=Math.max(50,Math.min(rect.width-50,(v.x*.5+.5)*rect.width+36))+'px';
     hand.style.top=Math.max(210,Math.min(rect.height-250,(-v.y*.5+.5)*rect.height+30))+'px';
   }
-  if(step===1&&!assembling&&!$('quickDock').hidden){const r=$('quickAction').getBoundingClientRect();hand.hidden=false;hand.setAttribute('data-tap','true');hand.style.left=(r.left+18)+'px';hand.style.top=(r.top-12)+'px';}else hand.setAttribute('data-tap','false');
+  if(buildReady){const r=$('quickAction').getBoundingClientRect();hand.hidden=false;hand.setAttribute('data-tap','true');hand.style.left=(r.left+18)+'px';hand.style.top=(r.top-12)+'px';}else hand.setAttribute('data-tap','false');
   if(assembling){const rect=renderer.domElement.getBoundingClientRect();hand.hidden=false;hand.setAttribute('data-release','false');hand.style.left=(rect.width-100)+'px';hand.style.top=(rect.height*.55)+'px';}
 }
 
@@ -1823,6 +2696,7 @@ function upgradeBase() {
   }
   refreshBaseVisual();
   ensureFrontier();
+  syncBasinWalls();
   updateCampVisual();
   cargoBounce = 0.3;
   spawnVoxelBreakup(0, 1.8, 0, 0xffd36b, 20);
@@ -1830,7 +2704,7 @@ function upgradeBase() {
   sfx("base");
   showWaveBanner(
     "🏰 BASE Lv." + baseLevel,
-    weaponCaption() + (baseLevel===3?" · 北の外周解放":baseLevel===4?" · 南の外周解放":""),
+    weaponCaption() + (openBasinMode()?" · 防壁の構造も進化":baseLevel===3?" · 北の外周解放":baseLevel===4?" · 南の外周解放":""),
   );
   worldPop("拠点 Lv." + baseLevel, new THREE.Vector3(0, 3.2, 0), "#ffd98b");
   return true;
@@ -1878,8 +2752,38 @@ function makeSettlementModel(kind, level = baseLevel) {
   g.scale.setScalar(level>=4?1.28:1.12);
   return g;
 }
+function basinRoofPanel(g,verts,color){
+  const raw=[];for(const i of [0,1,2,0,2,3])raw.push(...verts[i]);
+  const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.Float32BufferAttribute(raw,3));geo.computeVertexNormals();
+  g.add(new THREE.Mesh(geo,new THREE.MeshLambertMaterial({color,side:THREE.DoubleSide})));
+}
+function basinRoof(g,shift=0){
+  const y=1.50,peak=2.43+shift,front=.87,rear=-.86;
+  for(const side of [-1,1]){
+    basinRoofPanel(g,[[side*1.08,y,rear],[side*1.08,y,front],[0,peak,front],[0,peak,rear]],side<0?0x183941:0x294d53);
+    basinRoofPanel(g,[[side*.96,y+.20,rear-.02],[side*.93,y+.22,front+.03],[0,peak+.14,front+.03],[0,peak+.14,rear-.02]],side<0?0xa9c4ca:0xd7e9e6);
+    const gable=side>0?front:rear,z=gable+(side>0?.02:-.02);
+    basinRoofPanel(g,[[-.82,y,z],[.82,y,z],[.02,peak-.12,z],[-.02,peak-.12,z]],side>0?0x715142:0x3d4745);
+    for(const zz of [front,rear]){
+      const edge=vbox(1.37,.11,.11,0x7f5e45,side*.53,(y+peak)/2,zz);edge.rotation.z=side*-.69;g.add(edge);
+    }
+  }
+  g.add(vbox(.12,.10,1.83,0xe5ece7,0,peak+.12,0));
+}
 function addSettlementPiece(kind, x, z) {
   const g=makeSettlementModel(kind);
+  if(openBasinMode()){
+    const wall=x<0?0x3d655c:0x71503f,trim=0x8a674b;
+    for(const old of [...g.children])disposeObject(old);
+    g.add(vbox(1.67,.90,1.34,wall,0,.96,0));
+    basinRoof(g,kind==="hut"?.14:0);
+    for(let j=0;j<3;j++)g.add(vbox(1.68,.025,.02,0x38514a,0,.74+j*.24,.685));
+    addVoxelDetails(g,[[1.71,.14,1.42,0x607984,0,.54,0],[.17,.91,1.40,trim,-.75,.97,0],[.17,.91,1.40,trim,.75,.97,0],[.54,.62,.15,0x3a3437,.25,.83,.72],[.34,.27,.11,0x604638,-.39,1.18,.75],[.26,.18,.12,x<0?0xf3c978:0xffc97e,-.39,1.18,.78],[.28,.48,.27,0x4a544f,-.56,1.80,-.38],[.31,.09,.31,0xcbdfdb,-.56,2.08,-.38],[.52,.10,.31,0xa0a79d,.27,.56,.81]]);
+    const window=new THREE.Mesh(new THREE.PlaneGeometry(.26,.19),new THREE.MeshBasicMaterial({color:0xffbf72}));window.position.set(-.39,1.18,.847);g.add(window);
+    g.add(vbox(.025,.23,.062,0x725345,-.39,1.18,.86),vbox(.29,.02,.061,0x725345,-.39,1.18,.86),vbox(.39,.061,.22,0xa87c54,-.39,1.04,.81));
+    const lamp=makeTitleLantern();lamp.scale.setScalar(.20);lamp.position.set(.65,1.25,.82);g.add(lamp);
+    if(x<0){const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.20,.22,.44,7),new THREE.MeshLambertMaterial({color:0x987350}));barrel.position.set(-.7,.73,.89);g.add(barrel);}
+  }
   g.position.set(x, 0, z);
   scene.add(g);
   settlementObjs.push(g);
@@ -1889,11 +2793,11 @@ function updateCampVisual(shownDay = day) {
   settlementObjs.forEach((g) => disposeObject(g));
   settlementObjs = [];
   if(survivalEnabled){
-    const home=shownDay>=4||baseLevel>=3?"hut":"tent";
-    if(shownDay>=2||baseLevel>=2){addSettlementPiece(home,-3.8,3.5);addSettlementPiece(home,3.8,3.5);}
-    if(shownDay>=3||baseLevel>=3)addSettlementPiece("hut",-4.6,-4.5);
-    if(shownDay>=4||baseLevel>=3)addSettlementPiece("hut",4.6,-4.5);
-    addVillageServiceDetails();refreshBaseVisual();return;
+    const home=shownDay>=4||baseLevel>=3?"hut":"tent",wide=openBasinMode();
+    if(shownDay>=2||baseLevel>=2){addSettlementPiece(home,wide?-6.25:-3.8,wide?4.1:3.5);addSettlementPiece(home,wide?6.25:3.8,wide?4.1:3.5);}
+    if(shownDay>=3||baseLevel>=3)addSettlementPiece("hut",wide?-6.4:-4.6,wide?-5.2:-4.5);
+    if(shownDay>=4||baseLevel>=3)addSettlementPiece("hut",wide?6.4:4.6,wide?-5.2:-4.5);
+    addVillageServiceDetails();refreshBaseVisual();refreshBasinDistrictVisuals();return;
   }
   if (shownDay >= 2 || baseLevel>=2) {
     addSettlementPiece("tent", -3.8, 3.5);
@@ -2146,10 +3050,10 @@ function updateOutposts(dt) {
       if (o.prodT <= 0) {
         o.prodT = 4.2;
         if (o.type === "sawmill") {
-          wood += 6;
+          stormDeposit("wood",6);
           sfx("wood");
         } else if (o.type === "coalmine") {
-          coal += 4;
+          stormDeposit("coal",4);
           sfx("coal");
         } else if (o.type === "ironmine") {
           iron += 2;
@@ -2248,15 +3152,16 @@ function buildPadDefinitions(layout = survivalEnabled ? 2 : 0) {
   for(const x of [-10,-5,0,5,10])for(const z of [-14,14])defs.push([x,z,"wall",15]);
   for(const x of [-14,14])for(const z of [-9,-3,3,9])defs.push([x,z,"wall",15]);
   if(layout===2){for(let i=10;i<14;i++){defs[i][0]=Math.sign(defs[i][0])*10;defs[i][1]=Math.sign(defs[i][1])*10;}defs[14][0]=-4;defs[14][1]=-11;defs[15][0]=4;defs[15][1]=11;}
+  if(openBasinMode())for(const d of BASIN_DISTRICTS)for(const p of d.pads)defs.push([...p,d.id]);
   return defs;
 }
 function isReservedBuildArea(x, z) {
-  return travelLane(x,z)||buildPadDefinitions().some(
+  return stormClearApproach(x,z)||travelLane(x,z)||(openBasinMode()&&BASIN_DISTRICTS.some(d=>Math.hypot(x-d.x,z-d.z)<2.85))||buildPadDefinitions().some(
     ([bx, bz, type]) => distanceToDefense(type, bx, bz, x, z) < 1,
   );
 }
 function addBuildPads() {
-  buildPadDefinitions().forEach(([x, z, type, cost], index) => {
+  buildPadDefinitions().forEach(([x, z, type, cost, district], index) => {
     // One footprint outline, at the actual building location. No second disc or offset marker.
     const g = new THREE.Group();
     g.position.set(x, 0, z);
@@ -2266,7 +3171,9 @@ function addBuildPads() {
     tag.position.set(x, 0.56, z);
     setTagFootprint(tag, type, x, z);
     tag.userData.pad = true;
+    if(district){g.visible=false;tag.userData.suppressed=true;}
     buildPads.push({
+      district,
       g,
       x,
       z,
@@ -2416,11 +3323,42 @@ function addWarehouseVisual(x, y, z, level = 1) {
   warehouseObjs.set(k, g);
 }
 
+function mountOpeningBallista(tower){
+  // The same turret shoots; only the roof and firing hardware are made visible.
+  for(const m of tower.children)if(m.isMesh&&m.position.y>=2.25&&m.position.y<3.02)m.visible=false;
+  const platform=new THREE.Group();platform.position.y=1.93;tower.add(platform);
+  addVoxelDetails(platform,[[1.98,.14,2.03,0x596f74,0,0,0],[1.95,.08,1.98,0xa2b9c3,0,.106,0],
+    [.12,.50,.13,0x835d4c,-.86,.29,-.86],[.12,.50,.13,0x835d4c,.86,.29,-.86],
+    [1.80,.09,.14,0x99775a,0,.49,-.88],[.15,.24,1.34,0x616a51,-.86,.24,-.11],[.15,.24,1.34,0x616a51,.86,.24,-.11]]);
+  const aim=new THREE.Group(),load=new THREE.Group();aim.position.y=.23;aim.rotation.y=-Math.PI*.25;aim.add(load);platform.add(aim);
+  addVoxelDetails(aim,[[.35,.12,.46,0x503c35,0,-.10,0],[.13,.24,.20,0x604f4a,0,-.10,0]]);
+  addVoxelDetails(load,[[.14,.15,1.34,0xa3764f,0,.12,0],[.36,.155,.62,0x655646,0,.10,-.38],
+    [.14,.08,.61,0xe1b779,0,.22,.09],[.21,.20,.18,0x485663,0,.19,.65]]);
+  for(const k of [-1,1]){
+     const arm=box(.65,.142,.156,0x9ab5ba),tips=box(.36,.113,.15,0xd19557);
+     arm.position.set(k*.31,.21,.38);arm.rotation.y=-k*.24;load.add(arm);
+     tips.position.set(k*.66,.21,.30);tips.rotation.y=-k*.58;load.add(tips);
+  }
+  const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(new Float32Array(9),3));
+  const string=new THREE.Line(g,new THREE.LineBasicMaterial({color:0xffd7a2}));string.frustumCulled=false;load.add(string);
+  tower.userData.openingBallista={aim,load,string,last:-100};
+  updateOpeningBallista(tower);
+}
+function updateOpeningBallista(tower,facing){
+ const b=tower.userData.openingBallista;if(!b)return;
+ if(Number.isFinite(facing)){b.aim.rotation.y=facing;b.last=gameElapsed;}
+ const age=gameElapsed-b.last,m=settings.motion?Math.max(0,1-age/.23):0;
+ b.load.position.z=-.24*m;b.load.rotation.x=-.12*m;
+ const a=b.string.geometry.attributes.position;
+ a.setXYZ(0,-.79,.21,.22);a.setXYZ(1,0,.235,.18-.34*(1-m));a.setXYZ(2,.79,.21,.22);a.needsUpdate=true;
+}
 function addTurretVisual(x, y, z, level = 1) {
     const k = key(x, y, z);
     if (turretObjs.has(k)) disposeObject(turretObjs.get(k));
     const g = makeTurretModel(level);addTowerTacticModel(g,defenseState.get(k)?.specialization);
     g.position.set(x,y,z);scene.add(g);turretObjs.set(k,g);
+    const watch=openingVillageLoop()?firstWatchPost():null;
+    if(watch&&watch.x===x&&watch.z===z&&level===1)mountOpeningBallista(g);
 }
 function makeTurretModel(level = 1) {
   const g = new THREE.Group();
@@ -2464,7 +3402,7 @@ function findUpgradeableDefenseNear() {
   let best = null,
     bd = 0.7;
   defenseState.forEach((st, k) => {
-    if (st.level >= MAX_DEF_LV) return;
+    if (st.level >= MAX_DEF_LV || (openBasinMode()&&st.type==='wall')) return;
     const [x, y, z] = k.split(",").map(Number),
       d = distanceToDefense(st.type, x, z);
     if (d < bd) {
@@ -2478,7 +3416,7 @@ function findUpgradeableDefenseNear() {
 function upgradeDefense(hit) {
   const st = hit.state,
     cost = getUpgradeCost(st);
-  if (st.level>=defenseUpgradeLimit()||!canAfford(cost)) return false;
+  if (st.type==='wall'&&openBasinMode()||st.level>=defenseUpgradeLimit()||!canAfford(cost)) return false;
   wood -= cost.wood;
   coal -= cost.coal;
   if(st.type!=='wall'){st.investment ||= equipmentValue(st.type,st.level);st.investment.wood+=cost.wood;st.investment.coal+=cost.coal;}
@@ -2557,6 +3495,7 @@ function updateDefenseCombat(dt, t) {
       range = profile.range,
       rate = profile.rate,
       dmg = Math.round(turretDmg * (1 + (lv - 1) * 0.55)*profile.damage);
+    updateOpeningBallista(g);
     g._cd = (g._cd || 0) - dt;
     if (g._cd > 0) continue;
     let best = null,
@@ -2564,18 +3503,25 @@ function updateDefenseCombat(dt, t) {
     for (const e of enemies) {
       if (!enemyTargetable(e)) continue;
       const d = g.position.distanceTo(e.model.g.position);
-      const score = defenseTargetScore(e,d)+(st?.specialization==='sniper'&&e.kind==='thrower'?-1000:0)+(st?.specialization==='pierce'&&e.kind==='armored'?-500:0);
-      if (d < range && d>=profile.minRange && score < bd) {
+      const marked=ridgeMarkedThreat(tx,tz,e);
+      const score = defenseTargetScore(e,d)+(marked?-350:0)+(st?.specialization==='sniper'&&e.kind==='thrower'?-1000:0)+(st?.specialization==='pierce'&&e.kind==='armored'?-500:0);
+      if (d < (marked?Math.max(range,23):range) && d>=profile.minRange && score < bd) {
         bd = score;
         best = e;
       }
     }
     if (best) {
-      g._cd = rate * Math.max(coldAttackInterval(),(st?.frost || 0)>0 ? 2.8 : 1);
+      g._cd = rate * Math.max(coldAttackInterval(tx,tz),(st?.frost || 0)>0 ? 2.8 : 1);
       const from = new THREE.Vector3(tx, ty + 2.1, tz),
         dir = enemyAimPoint(best).sub(from).normalize();
+      updateOpeningBallista(g,Math.atan2(dir.x,dir.z));
       shootArrow(from, dir, dmg, best);arrows.at(-1).tactic=st?.specialization||null;
-      sfx("shoot");
+      const post=openingVillageLoop()?firstWatchPost():null;
+      if(phase==="night"&&!villageDepth?.openingTowerHit&&post?.x===tx&&post?.z===tz){
+        const bolt=arrows.at(-1);bolt.openingTower=true;bolt.m.material.color.setHex(0xeafcff);bolt.m.scale.set(1.25,1.25,1.75);
+        impactPulse(tx,tz,0xffac57,.72);sfx("firstWatchBow");
+      }else sfx("shoot");
+      if(ridgeMarkedThreat(tx,tz,best)&&g.position.distanceTo(best.model.g.position)>=range&&!best.ridgeGuided){ridgeShotCue(from,best);best.ridgeGuided=true;}
     }
   }
   for (const [k, g] of flameObjs) {
@@ -2608,6 +3554,18 @@ function updateDefenseCombat(dt, t) {
 
 // Empty sites show the thing that can be built, at its actual footprint.
 function makeBuildSilhouette(type,x,z){
+  if(openBasinMode()&&type==="wall"){
+    const b=new THREE.Group(),gate=isGateWall(x,z);
+    for(let i=0;i<7;i++){
+      const p=i*.59-1.77;
+      b.add(vbox(.54+(i%2)*.04,.10,.65-(i%3)*.06,i%2?0x6e8188:0x617981,p,.555,0));
+      if(!gate||Math.abs(p)>1.1){b.add(vbox(.19,.44,.23,0x846a52,p,.77,0),vbox(.23,.08,.27,0xc3cbbb,p,1.02,0));}
+    }
+    b.add(vbox(gate?.87:3.91,.085,.19,0x947858,gate?-1.48:0,.70,.16));
+    if(gate)b.add(vbox(.87,.09,.19,0x947858,1.48,.70,.16));
+    if(Math.abs(x)>=Math.abs(z))b.rotation.y=Math.PI/2;
+    return b;
+  }
   const g=new THREE.Group(),material=new THREE.MeshBasicMaterial({color:type==='flame'?0xb97840:type==='warehouse'?0x428879:0x3e7186,transparent:true,opacity:.36,depthWrite:false,depthTest:true});
   const add=(w,h,d,px,py,pz)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(px,py,pz);m.renderOrder=3;g.add(m);const edge=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),new THREE.LineBasicMaterial({color:0x245568,transparent:true,opacity:.65,depthWrite:false,depthTest:true}));edge.position.copy(m.position);edge.renderOrder=4;g.add(edge);};
   if(type==='turret'){
@@ -2632,6 +3590,41 @@ function makeBuildSilhouette(type,x,z){
 let shootPose = 0,
   rifle = null,
   muzzle = null;
+// Hand-shaped octagonal profiles give the parka clothing and the wolves bone structure.
+function frostFacets(profiles,color,axis="y"){
+ const pts=[],N=8,rot=Math.PI/8;
+ const v=(ring,i)=>{const [a,u,w,h=0]=profiles[ring],t=i/N*Math.PI*2+rot;return axis==="x"?[a,h+Math.cos(t)*u,Math.sin(t)*w]:[Math.cos(t)*u,a,Math.sin(t)*w+h];};
+ const tri=(...a)=>{for(const p of a)pts.push(...p);};
+ for(let j=1;j<profiles.length;j++)for(let i=0;i<N;i++){const a=v(j-1,i),b=v(j-1,i+1),c=v(j,i),d=v(j,i+1);tri(a,b,c);tri(b,d,c);}
+ for(const j of [0,profiles.length-1]){const [l,,,h=0]=profiles[j],o=axis==="x"?[l,h,0]:[0,l,h];for(let i=0;i<N;i++)tri(o,v(j,i),v(j,i+1));}
+ const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(pts,3));g.computeVertexNormals();
+ return new THREE.Mesh(g,new THREE.MeshLambertMaterial({color,side:THREE.DoubleSide}));
+}
+function makeFrostWarden(){
+ const set=(m,x=0,y=0,z=0)=>{m.position.set(x,y,z);player.add(m);return m;}, coat=openBasinMode()?0xbf4c3b:0xa93632;
+ set(frostFacets([[.55,.44,.35],[.67,.53,.38],[1.20,.48,.35],[1.42,.40,.30]],coat));
+ set(frostFacets([[.55,.477,.36],[.68,.545,.395],[.74,.53,.385]],0x692d36));
+ set(frostFacets([[1.24,.49,.36],[1.35,.52,.37],[1.53,.365,.29]],0xf4d6a1));
+ set(frostFacets([[1.43,.36,.29],[1.55,.47,.38],[1.89,.45,.36],[2.065,.27,.255],[2.115,.08,.09]],0xca4d37));
+ if(openBasinMode())set(frostFacets([[1.41,.42,.34],[1.50,.49,.40],[1.56,.482,.382]],0xffd39a));
+ const fur=frostFacets([[1.47,.28,.17],[1.60,.385,.20],[1.85,.36,.19],[1.99,.225,.11]],0xffdfa6);set(fur,0,0,.24);
+ const face=frostFacets([[1.54,.185,.13],[1.68,.267,.146],[1.86,.237,.12],[1.93,.12,.055]],0x252f3b);set(face,0,0,.37);
+ const rim=box(.10,.54,.055,0xe4b76b);rim.rotation.z=.16;set(rim,-.065,1.02,.35);
+ const sash=box(.46,.105,.072,0x283f52);sash.rotation.z=-.28;set(sash,.12,.89,.35);
+ const brass=box(.18,.12,.07,0xe4ae65);brass.rotation.z=-.28;set(brass,.12,.89,.40);
+ set(box(.11,.038,.025,0xf2d795),-.12,1.765,.485);set(box(.11,.038,.025,0xf2d795),.12,1.765,.485);
+ const scarf=new THREE.Group();set(scarf,-.29,1.39,-.29);
+ const strip=frostFacets([[-.66,.068,.024,.07],[-.42,.122,.048,-.15],[0,.152,.056,0]],0xe27349);strip.rotation.x=.32;scarf.add(strip);player.userData.frostScarf=scarf;
+ for(const [side,name]of [[-1,"L"],[1,"R"]]){
+   const arm=frostFacets([[-.53,.144,.136],[-.44,.158,.154],[0,.192,.166],[.084,.12,.10]],coat);
+   set(arm,side*.49,1.3,0);limbs["arm"+name]=arm;
+   arm.add(vbox(.31,.125,.31,0xf5cea0,0,-.46,0),vbox(.30,.18,.32,0x263d48,0,-.575,.035));
+   const leg=frostFacets([[-.60,.113,.12],[-.41,.136,.159],[-.23,.172,.18],[.03,.159,.155]],0x304753);
+   set(leg,side*.207,.66,0);limbs["leg"+name]=leg;
+   const shoe=frostFacets([[-.62,.179,.243,.073],[-.55,.169,.22,.07],[-.38,.133,.151,.055]],0x192f3e);leg.add(shoe);
+   leg.add(vbox(.26,.04,.30,0x9fa9ac,0,-.51,.10));
+ }
+}
 function buildPlayer() {
   if (player) disposeObject(player);
   player = new THREE.Group();
@@ -2655,8 +3648,8 @@ function buildPlayer() {
   rifle.add(muzzle);
   rifle.position.set(0.3, 1.3, 0.35);
   player.add(rifle);
-  // Broad parka, mittens and boots read as one warm silhouette at phone size.
-  const coat=0xcb7540, dark=0x854735, fur=0xf2deae, boot=0x17323e;
+  if(coldVillageArt()){player.scale.setScalar(1.12);makeFrostWarden();}else{
+  const coat=coldVillageArt()?0xc74f35:0xcb7540, dark=0x854735, fur=0xf2deae, boot=0x17323e;
   const body=box(.76,.76,.55,coat);body.position.set(0,1.02,0);player.add(body);
   addVoxelDetails(player,[
     [.82,.2,.59,dark,0,.72,0],
@@ -2676,6 +3669,7 @@ function buildPlayer() {
     const leg=box(.27,.48,.3,0x344d56);leg.position.set(side*.2,.66,0);leg.geometry.translate(0,-.22,0);player.add(leg);limbs['leg'+name]=leg;
     addVoxelDetails(leg,[[.32,.25,.46,boot,0,-.48,.07],[.34,.08,.48,0x0d2530,0,-.6,.07]]);
   }
+  }
   player.position.copy(pPos);
   buildPlayerFeedback();
   scene.add(player);
@@ -2692,6 +3686,9 @@ function solidAt(x, z) {
   return link?blocks.get(link.k):null;
 }
 
+function openBasinMode(){return coldVillageArt()&&villageDepth?.openBasin===true&&!journey&&!dailyRun;}
+function villageTravelLimit(){return (openBasinMode()?BASIN_EDGE:R_INNER)-.45;}
+function villageCameraScale(){return coldVillageArt()?(introStep===1?1.08:firstWatchFraming()?1.30:phase==="night"?1.17:1.25):1;}
 function nearestFreePosition(x, z) {
   if (!playerCollidesAt(x, z)) return { x, z };
   for (let radius = 0.35; radius <= 3.5; radius += 0.25) {
@@ -2700,7 +3697,7 @@ function nearestFreePosition(x, z) {
       const a = (i / steps) * Math.PI * 2,
         nx = x + Math.cos(a) * radius,
         nz = z + Math.sin(a) * radius;
-      if (Math.max(Math.abs(nx), Math.abs(nz)) > R_INNER - 0.45) continue;
+      if (Math.max(Math.abs(nx), Math.abs(nz)) > villageTravelLimit()) continue;
       if (!playerCollidesAt(nx, nz)) return { x: nx, z: nz };
     }
   }
@@ -2708,7 +3705,7 @@ function nearestFreePosition(x, z) {
 }
 
 function movePlayerWithCollision(dx, dz) {
-  const lim = R_INNER - 0.45,
+  const lim = villageTravelLimit(),
     sx = pPos.x,
     sz = pPos.z,
     tx = Math.max(-lim, Math.min(lim, sx + dx)),
@@ -2770,18 +3767,31 @@ function updatePlayer(dt, t) {
   attackRing.position.set(pPos.x, 0.56, pPos.z);
   attackRing.material.opacity = phase === "night" ? 0.18 : 0.08;
   attackRing.visible = false;
-  gatherRing.visible=blockArr.some(b=>["wood","leaf","coal","iron"].includes(b.b.t)&&Math.hypot(b.x-pPos.x,b.z-pPos.z)<1.8);
+  gatherRing.visible=Boolean(nearestHarvestNode(pPos,HARVEST_RADIUS));
   shootPose = Math.max(0, shootPose - dt);
   rifle.visible = !survivalEnabled && phase === "night" && baseLevel>=4;
   muzzle.visible = shootPose > 0.11;
   rifle.position.z = 0.35 - (shootPose / 0.2) * 0.12;
   if (ml > 0.08 && shootPose <= 0) player.rotation.y = Math.atan2(wx, wz);
+  if(coldVillageArt()){stepTime=Math.max(0,stepTime-dt);if(ml>.23&&stepTime===0){
+    sfx("snowStep");stepTime=.39/Math.max(.80,moveSpeed/6);
+    if(openingVillageLoop()&&settings.motion)burst(pPos.x-wx*.047,.54,pPos.z-wz*.047,0xc6dfec,2);
+  }}
   const moving = ml > 0.15,
     sw = moving ? Math.sin(t * 11) * 0.7 : 0;
   limbs.legL.rotation.x = sw;
   limbs.legR.rotation.x = -sw;
   limbs.armL.rotation.x = -sw * 0.8;
   limbs.armR.rotation.x = sw * 0.8;
+  if(player.userData.frostScarf){
+    const motion=settings.motion?1:0, stride=Math.abs(sw);
+    player.rotation.x=motion*(moving?.115+stride*.055:-.025);
+    player.rotation.z=motion*(moving?sw*.075:0);
+    limbs.legL.rotation.z=motion*(moving?.08:0);limbs.legR.rotation.z=-limbs.legL.rotation.z;
+    const scarf=player.userData.frostScarf;
+    scarf.rotation.x=motion*(moving?.54+Math.sin(t*14)*.18:.22+Math.sin(t*5)*.11);
+    scarf.rotation.z=motion*(moving?.16:.12*Math.sin(t*4));
+  }
   if (shootCD > 0) shootCD -= dt;
   if (comboT > 0) {
     comboT -= dt;
@@ -2794,27 +3804,28 @@ function updatePlayer(dt, t) {
     cameraFocusPoint(),
     Math.min(1, dt * 7),
   );
-  camera.position.lerp(camLook.clone().add(CAM_OFFSET), Math.min(1, dt * 6));
+  camera.position.lerp(camLook.clone().addScaledVector(CAM_OFFSET,villageCameraScale()), Math.min(1, dt * 6));
   if (shake > 0 && settings.motion) {
     camera.position.x += (Math.random() - 0.5) * shake * 0.07;
     camera.position.y += (Math.random() - 0.5) * shake * 0.05;
     shake -= dt * 3;
   }
   camera.lookAt(camLook.x, camLook.y + 0.1, camLook.z);
-  if (phase === "night" && shootCD <= 0 && enemies.length) {
+  if ((phase === "night" || (survivalEnabled&&introStep===1)) && shootCD <= 0 && enemies.length) {
     let target = null,
       bd = Infinity;
+    const weapon=playerWeapon();
     for (const e of enemies) {
       if (!enemyTargetable(e)) continue;
       const d = e.model.g.position.distanceTo(player.position);
       const score=e.kind==='boss'&&!e.legacyMotion&&dragonExposed(e)?d-200:d;
-      if (d < playerWeapon().range && score < bd) {
+      if (d < weapon.range && score < bd) {
         bd = score;
         target = e;
       }
     }
     if (target) {
-      const weapon=playerWeapon();shootCD=weapon.interval;
+      shootCD=weapon.interval;
       if(weapon.kind==='melee'){sweepVillageAxe(target);return;}
       const aim = enemyAimPoint(target);
       player.rotation.y = Math.atan2(aim.x - pPos.x, aim.z - pPos.z);
@@ -2838,12 +3849,38 @@ function updatePlayer(dt, t) {
 
 function cameraFocusPoint(){
   const focus=new THREE.Vector3(pPos.x,pPos.y+1,pPos.z);
-  if(introStep===3){focus.x-=.55;}
+  if(basinNorthPreview())return new THREE.Vector3(.25,.78,-3.9);
+  if(basinNorthWatch()&&phase==="day"){
+    const bank=Math.max(0,1-Math.hypot(pPos.x,pPos.z+1.8)/13)*.86;
+    focus.x+=(.10-focus.x)*bank;focus.z+=(-2.55-focus.z)*bank;focus.y-=bank*.50;
+    if(bank>.1)return focus;
+  }
+  const post=firstWatchFraming();
+  if(post){focus.x=pPos.x*.51+post.x*.27+.12;focus.z=pPos.z*.51+post.z*.27-.82;focus.y+=.36;return focus;}
+  if(openingHearthThin()&&openingFlank().length&&Math.hypot(OPENING_GAP.x-pPos.x,OPENING_GAP.z-pPos.z)<5){
+    focus.x+=(OPENING_GAP.x-focus.x)*.28;focus.z+=(OPENING_GAP.z-focus.z)*.30;
+  }
+  if(coldVillageArt()&&introStep===1){focus.x=focus.x*.45-2.16;focus.z=focus.z*.50+1.39;focus.y+=.84;}
+  else if(introStep===3){focus.x-=.55;}
   else if(introStep<3 && objectiveTarget){
     const dx=objectiveTarget.x-pPos.x,dz=objectiveTarget.z-pPos.z;
     const w=Math.min(.32,2/Math.max(1,Math.hypot(dx,dz)));
     focus.x+=dx*w;focus.z+=dz*w;
-  }else if(Math.hypot(pPos.x,pPos.z)<13){focus.x*=.84;focus.z*=.84;}
+  }else if(Math.hypot(pPos.x,pPos.z)<13){
+    focus.x*=.84;focus.z*=.84;
+    if(survivalEnabled&&day===1&&phase==="night"&&fuel>=45&&nextRaid){focus.x+=Math.cos(nextRaid.angle)*1.25;focus.z+=Math.sin(nextRaid.angle)*1.25;}
+  }
+  if(coldVillageArt()&&phase==="night"){
+    const r=day===3&&stormRelayState()?.phase==="armed"?STORM_RELAY:null;
+    if(r){const near=Math.max(0,1-Math.hypot(pPos.x-r.x,pPos.z-r.z)/9);focus.x+=(r.x-focus.x)*near*.48;focus.z+=(r.z-focus.z)*near*.48;}
+    if(stormBreach&&day===6&&gameElapsed>=stormBreach.t&&gameElapsed-stormBreach.t<1.35&&Math.hypot(pPos.x-stormBreach.x,pPos.z-stormBreach.z)<8){focus.x+=(stormBreach.x-focus.x)*.36;focus.z+=(stormBreach.z-focus.z)*.36;}
+    const threat=stormFocusEnemy();
+    if(threat){
+      const q=threat.model.g.position,dx=q.x-focus.x,dz=q.z-focus.z;
+      const w=.46*Math.min(1,5/Math.max(1,Math.hypot(dx,dz)));
+      focus.x+=dx*w;focus.z+=dz*w;
+    }
+  }
   return focus;
 }
 
@@ -2945,7 +3982,7 @@ function damageEnemy(e, amount, source="ranged") {
     if(source==='melee')e.guardT=3;
     else if(source!=='flame'&&source!=='pierce'&&!villagePrepared('pierce')&&!(e.guardT>0))return false;
   }
-  if(villageDepthActive()&&e.kind==='thrower'&&source==='melee'){e.siegeT=0;if(e.siegeMark){disposeObject(e.siegeMark);e.siegeMark=null;}}
+  if(villageDepthActive()&&e.kind==='thrower'&&source==='melee'){e.siegeT=0;clearSiegeVisual(e)}
   e.hp -= amount * factor;
   if(e.kind==='boss')e.hitFlash=.12;
   return true;
@@ -3111,7 +4148,35 @@ function updateDragonUI() {
 // ---- enemies ----
 // enemies system — v12, integrated from the deployed v11.
 
-function makeWolf() {
+function makeFrostWolf(silver=false){
+ const g=new THREE.Group(),runner=new THREE.Group(),head=new THREE.Group(),jaw=new THREE.Group(),legs=[];g.add(runner);runner.add(head);head.add(jaw);
+ const wide=openBasinMode(),flank=silver?0x627276:0x324456,shoulder=silver?0xa4b0af:wide?0x7896a1:0x586d7a,frost=silver?0xd3d4c7:wide?0xc9ded8:0x9caca7;
+ const p=(rows,color)=>frostFacets(rows,color,"x");
+ // Lean narrow waist, raised shoulder and hip. The head reaches ahead of the silhouette.
+ runner.add(p([[-.83,.10,.126,.57],[-.66,.29,.234,.61],[-.26,.19,.196,.60],[.13,.225,.224,.64],[.40,.348,.282,.69],[.61,.255,.208,.75]],flank));
+ runner.add(p([[-.59,.069,.143,.85],[-.27,.083,.135,.78],[.14,.13,.16,.83],[.42,.131,.187,.958],[.59,.09,.13,1.025]],shoulder));
+ runner.add(p([[.22,.131,.24,.56],[.42,.17,.22,.62],[.62,.17,.153,.73],[.75,.084,.125,.83]],frost));
+ head.position.set(.39,.70,0);
+ head.add(p([[.03,.205,.169,.155],[.24,.235,.213,.213],[.38,.178,.177,.185],[.60,.117,.129,.101],[.83,.095,.117,.079]],flank));
+ head.add(p([[.20,.105,.182,.09],[.39,.098,.158,.068],[.58,.051,.137,.057],[.82,.042,.106,.040]],frost));
+ const nose=new THREE.Mesh(new THREE.OctahedronGeometry(.137),new THREE.MeshLambertMaterial({color:0x121a24}));nose.position.set(.85,.081,0);nose.scale.set(.65,.62,1.14);head.add(nose);
+ jaw.position.set(.21,.035,0);
+ jaw.add(p([[.03,.058,.15,-.035],[.20,.056,.135,-.044],[.47,.031,.106,-.049],[.62,.026,.097,-.047]],0x627684));
+ for(const side of [-1,1]){
+   const ear=new THREE.Mesh(new THREE.ConeGeometry(.145,.44,4),new THREE.MeshLambertMaterial({color:flank}));ear.position.set(.16,.48,side*.138);ear.rotation.set(side*.26,Math.PI*.25,.33);head.add(ear);
+   const cheek=vbox(.284,.105,.043,frost,.28,.116,side*.178);cheek.rotation.z=-.30;head.add(cheek);
+   const eye=new THREE.Mesh(new THREE.BoxGeometry(.108,.057,.039),new THREE.MeshBasicMaterial({color:silver?0xffdd8c:0xffb257}));eye.position.set(.365,.218,side*.175);eye.rotation.z=-side*.22;head.add(eye);
+   const fang=new THREE.Mesh(new THREE.ConeGeometry(.040,.12,4),new THREE.MeshLambertMaterial({color:0xf3ded0}));fang.rotation.z=Math.PI;fang.position.set(.50,.047,side*.111);head.add(fang);
+ }
+ const tail=p([[-1.59,.033,.035,.54],[-1.28,.072,.079,.51],[-.94,.128,.129,.61],[-.67,.084,.087,.74]],flank);runner.add(tail);
+ for(const [x,z]of [[-.53,-.183],[-.53,.183],[.34,-.178],[.34,.178]]){
+   const l=frostFacets([[-.48,.081,.082,.014],[-.36,.068,.072],[-.12,.121,.119],[.049,.117,.105]],x<0?flank:shoulder);l.position.set(x,.50,z);
+   const pad=vbox(.19,.087,.142,0x263344,.065,-.468,0);l.add(pad);g.add(l);legs.push(l);
+ }
+ return {g,legs,runner,tail,head,jaw};
+}
+function makeWolf(silver=false) {
+  if(coldVillageArt())return makeFrostWolf(silver);
   const g = new THREE.Group(),
     c = 0x476576,
     body = box(0.82, 0.38, 0.38, c);
@@ -3143,6 +4208,16 @@ function makeWolf() {
   tail.position.set(-0.55, 0.68, 0);
   tail.rotation.z = 0.4;
   g.add(tail);
+  if(coldVillageArt()){
+    body.scale.set(1.45,1.04,1.14);head.scale.set(1.1,1.07,1.02);
+    body.material.color.setHex(0x294453); head.material.color.setHex(0x324e5c);
+    tail.scale.set(1.35,1.54,1.37);tail.rotation.z=.67;tail.material.color.setHex(0x2a4252);
+    const muzzle=box(.34,.145,.19,0x283949);muzzle.position.set(.72,.64,0);g.add(muzzle);
+    const snout=box(.075,.10,.14,0x111c27);snout.position.set(.905,.66,0);g.add(snout);
+    addVoxelDetails(g,[[.37,.095,.36,0x7999a7,.41,.54,0],[.40,.16,.42,0x365567,.25,.73,0]]);
+    addVoxelDetails(g,[[.54,.17,.49,0x95aebd,.17,.82,0],[.15,.28,.17,0x1d324a,.58,1.01,.16],[.15,.28,.17,0x1d324a,.58,1.01,-.16]]);
+    for(const z of [-.22,.22]){const eye=new THREE.Mesh(new THREE.BoxGeometry(.10,.065,.055),new THREE.MeshBasicMaterial({color:0xff6245}));eye.position.set(.74,.78,z);g.add(eye);}
+  }
   return { g, legs };
 }
 
@@ -3189,6 +4264,139 @@ function makeRaider(scale = 1) {
   });
   g.scale.setScalar(scale);
   return { g, legs, arms };
+}
+
+
+function makeFrostMarauder(kind){
+  const g=new THREE.Group(), rig=new THREE.Group(), legs=[], arms=[];
+  g.add(rig);g.userData.foeRole=kind;
+  const palette={
+    raider:[0x57716a,0x243a42,0xbccac1,0xedd49a],
+    breaker:[0x9a5039,0x442f38,0xe2af8a,0xff9567],
+    armored:[0x597f9f,0x213342,0xa6d7e9,0xc0edff],
+    thrower:[0x79648c,0x362d45,0xc4b8b7,0xe4c2ff],
+  }, [coat,dark,trim,signal]=palette[kind]||palette.raider;
+  const wide=kind==="armored"?1.26:kind==="breaker"?1.31:kind==="thrower"?.96:.88;
+  const y=kind==="breaker"?.09:0;
+  const place=(parent,m,x,y,z)=>{m.position.set(x,y,z);parent.add(m);return m;};
+  const lump=(parent,r,col,x,y,z,sx,sy,sz)=>{
+    const m=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),new THREE.MeshLambertMaterial({color:col}));m.scale.set(sx,sy,sz);return place(parent,m,x,y,z);
+  };
+  const plate=(parent,r,col,x,y,z,sx,sy,sz)=>{
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(r*.87,r,1,6),new THREE.MeshLambertMaterial({color:col}));m.scale.set(sx,sy,sz);return place(parent,m,x,y,z);
+  };
+  const facet=(rows,col)=>frostFacets(rows.map(([h,x,z])=>[h+y,x*wide,z]),col);
+  // Faces point along local +X, matching the old wolf and the movement aim.
+  const body=new THREE.Group();body.rotation.y=Math.PI*.5;rig.add(body);
+  body.add(facet([[.55,.24,.22],[.73,.37,.29],[1.01,.33,.258],[1.28,.398,.28],[1.4,.29,.19]],coat));
+  body.add(facet([[.66,.366,.293],[.78,.37,.30],[.81,.345,.29]],dark));
+  body.add(facet([[1.23,.386,.275],[1.37,.425,.315],[1.49,.29,.20]],trim));
+  body.add(facet([[1.35,.206,.17],[1.47,.272,.245],[1.69,.261,.249],[1.81,.19,.178],[1.86,.08,.075]],dark));
+  place(body,facet([[1.435,.17,.078],[1.51,.206,.10],[1.65,.186,.12],[1.70,.139,.06]],trim),0,0,.18);
+  // Hostile ember eyes and role-specific silhouettes remain readable in whiteout.
+  for(const side of [-1,1]){
+    const eye=new THREE.Mesh(new THREE.BoxGeometry(.106,.075,.04),new THREE.MeshBasicMaterial({color:0xff6146}));
+    eye.rotation.z=-side*.27;place(body,eye,side*.109,1.61+y,.304);
+    if(kind==="raider"){
+      const horn=plate(body,.104,signal,side*.205,1.80,0,1,side>0?.46:.29,1);
+      horn.rotation.z=-side*.47;
+    }else if(kind==="breaker"){
+      const tusk=plate(body,.093,trim,side*.24,1.49+y,.326,.88,.32,1);
+      tusk.rotation.x=.42;tusk.rotation.z=-side*.30;
+    }else if(kind==="armored"){
+      const shard=lump(body,.27,signal,side*.44,1.60,-.04,.62,1.64,.90);
+      shard.rotation.z=-side*.42;
+    }else{
+      const fork=plate(body,.094,signal,side*.125,1.88,-.10,1,.55,1);
+      fork.rotation.z=-side*.42;
+    }
+  }
+  body.add(vbox(.235,.091,.048,0x211824,0,1.464+y,.304));
+  for(const side of [-1,1]){
+    const leg=facet([[-.58-y,.105,.137],[-.48-y,.13,.147],[-.21-y,.116,.109],[.05-y,.134,.115]],dark);
+    place(body,leg,side*.177*wide,.59,0);legs.push(leg);
+    leg.add(vbox(.274,.104,.327,0x243941,0,-.504,.073));
+    const arm=facet([[-.51-y,.127,.105],[-.42-y,.143,.134],[-.10-y,.171,.153],[.08-y,.14,.135]],coat);
+    place(body,arm,side*.427*wide,1.235+y,0);arms.push(arm);
+    arm.add(vbox(.253,.138,.23,trim,0,-.44,.022));
+    if(kind==="raider") {
+      arm.scale.y=1.34;
+      arm.add(vbox(.258,.21,.16,dark,0,-.55,.035));
+    }
+    if(kind==="breaker")arm.scale.set(1.28,1.11,1.33);
+  }
+  if(kind==="raider"){
+    const cape=frostFacets([[.61,.32,.052,-.14],[.99,.304,.07,-.09],[1.30,.257,.055,0]],0x273942);
+    cape.rotation.x=-.24;place(body,cape,0,.02,-.33);
+    const hook=plate(arms[1],.10,dark,.001,-.36,.08,1,.64,.95);hook.rotation.x=1.55;
+    const edge=lump(arms[1],.33,0xb0d2cd,.003,-.39,.39,.31,.46,1.1);edge.rotation.x=.4;
+    const satchel=plate(body,.205,0x806e57,-.27,.84,-.25,1,.30,1);satchel.rotation.z=.65;
+  }else if(kind==="breaker"){
+    for(const x of [-.39,.39])place(body,lump(new THREE.Group(),.34,trim,0,0,0,1,.60,.94),x,1.34,.016);
+    const maul=new THREE.Group();place(arms[1],maul,.05,-.32,.14); maul.rotation.z=-.34;
+    plate(maul,.085,0x6a4838,0,.38,0,1,1.43,1);
+    const weight=plate(maul,.37,0x4d3a40,0,1.02,.025,1.55,.5,.75);weight.rotation.z=Math.PI*.5;
+    maul.add(vbox(.67,.09,.37,0xdd9b6d,0,1.035,.025),vbox(.47,.45,.064,0xe4ac73,0,1.02,.252));
+  }else if(kind==="armored"){
+    for(const s of [-1,1]){
+      const point=lump(body,.31,trim,s*.49,1.42,-.02,1,.8,1);
+      point.rotation.z=s*.37;
+      plate(body,.20,0x496b85,s*.51,1.2,.12,1,.35,1);
+    }
+    const shield=new THREE.Group();place(body,shield,-.38,1.06,.37);
+    const outline=frostFacets([[-.61,.045,.06],[-.35,.43,.115],[.27,.493,.145],[.56,.35,.12]],0xa7c9d3);
+    shield.add(outline);const board=frostFacets([[-.47,.05,.051],[-.27,.343,.12],[.225,.403,.16],[.43,.28,.127]],0x345876);
+    place(shield,board,0,0,.07);shield.add(vbox(.081,.79,.067,0xa4d9eb,0,.028,.26),vbox(.61,.07,.06,0x8ebed4,0,.151,.259));
+    g.userData.shield=shield;
+  }else if(kind==="thrower"){
+    const pack=plate(body,.33,0x55496f,0,1.01,-.28,1.28,.83,1);
+    pack.rotation.x=-.20;
+    for(const [x,py,z] of [[-.23,1.26,-.32],[.11,1.36,-.36],[.28,1.17,-.37]])lump(body,.235,0x83999e,x,py,z,1,.85,1.05);
+    const sling=new THREE.Group();place(arms[1],sling,.04,-.36,.075);
+    for(const x of [-.16,.16]){const yoke=plate(sling,.045,0xc9a780,x,.25,0,1,.52,1);yoke.rotation.z=x*2;}
+    lump(sling,.205,0xcac0af,0,.49,.03,1.12,.7,.93);
+    sling.add(vbox(.32,.062,.081,0xaea4cf,0,.35,.05));
+    g.userData.sling=sling;
+  }
+  const baseDims={raider:[.93,.99,.88],breaker:[1.08,1.12,1.03],armored:[1.12,1.02,1.10],thrower:[.99,1.06,.91]}[kind];
+  rig.scale.set(...baseDims);
+  return {g,rig,legs,arms,barY:kind==="breaker"?2.48:kind==="armored"?2.23:2.09};
+}
+
+function settleEnemyPose(e,impact=false){
+  const {rig,legs,arms,g}=e.model;
+  if(!rig)return;
+  const m=settings.motion?1:0, t=e.walkT, throwing=e.kind==="thrower"&&e.siegeT>0;
+  const strike=Math.min(1,Math.max(0,((e.atkT||0)-.62)*3.57));
+  const charge=throwing?Math.min(1,e.siegeT/2.8):0;
+  rig.position.y=m*(throwing?-.08*charge:.048*Math.abs(Math.sin(t)));
+  rig.rotation.z=m*(throwing?charge*.16:impact?-.12*strike:.041*Math.cos(t));
+  for(let i=0;i<legs.length;i++)legs[i].rotation.x=m*(throwing||impact?0:Math.sin(t+i*Math.PI)*.57);
+  for(let i=0;i<arms.length;i++)arms[i].rotation.x=m*(throwing&&i===1?-(.22+charge*1.03):impact&&i===1?-1.18*strike:-Math.sin(t+i*Math.PI)*.28);
+  if(g.userData.shield)g.userData.shield.rotation.x=e.guardT>0?.40:0;
+}
+
+function chooseEnemyGroundStep(e,dx,dz,stride){
+  const p=e.model.g.position,base=Math.atan2(dz,dx);
+  const free=(x,z)=>!regionCollision(x,z)&&!solidAt(x,z);
+  const at=(a,r)=>({x:p.x+Math.cos(a)*r,z:p.z+Math.sin(a)*r});
+  const direct=at(base,stride);
+  // Keep the same short movement length. Retain skirt side until the open line is clear;
+  // flipping sides every frame near a corner made some enemies pace in place.
+  if(!e.pathSide){
+    if(free(direct.x,direct.z))return direct;
+    const room=s=>[.65,1.15,1.7].reduce((score,r)=>{const q=at(base+s*1.26,r);return score+Number(free(q.x,q.z));},0);
+    e.pathSide=room(1)>room(-1)?1:-1;
+  }
+  const probe=at(base,.88);
+  if(free(direct.x,direct.z)&&free(probe.x,probe.z)){
+    e.pathSide=0;return direct;
+  }
+  for(const side of [e.pathSide,-e.pathSide])for(const angle of [Math.PI*.26,Math.PI*.42,Math.PI*.53,Math.PI*.67,Math.PI*.84,Math.PI]){
+    const q=at(base+side*angle,stride);
+    if(free(q.x,q.z)){e.pathSide=side;return q;}
+  }
+  return null;
 }
 
 function colorizeEnemy(g, kind) {
@@ -3248,13 +4456,16 @@ function spawnEnemy(x = null, z = null, kindOverride = null) {
       kind === "boss"
         ? makeDragon()
         : kind === "wolf"
-          ? makeWolf()
-          : makeRaider(scale);
+          ? makeWolf(openingVillageLoop()&&introStep===1&&z>3.5)
+          : coldVillageArt() ? makeFrostMarauder(kind) : makeRaider(scale);
   if (kind !== "boss") {
-    colorizeEnemy(model.g, kind);
-    if(villageDepthActive()&&kind==='armored'){const shield=box(.19,1.05,.95,0x607e91);shield.position.set(.42,1,0);model.g.add(shield);model.g.userData.shield=shield;}
-    if(villageDepthActive()&&kind==='thrower')addVoxelDetails(model.g,[[.5,.45,.5,0x84929a,.45,1.5,0],[.16,.9,.15,0x674c3d,.36,1.15,.3]]);
-    model.g.scale.multiplyScalar(1.38);
+    if(!model.rig){
+      colorizeEnemy(model.g, kind);
+      if(villageDepthActive()&&kind==="armored"){const shield=box(.19,1.05,.95,0x607e91);shield.position.set(.42,1,0);model.g.add(shield);model.g.userData.shield=shield;}
+      if(villageDepthActive()&&kind==="thrower")addVoxelDetails(model.g,[[.5,.45,.5,0x84929a,.45,1.5,0],[.16,.9,.15,0x674c3d,.36,1.15,.3]]);
+      model.g.scale.multiplyScalar(1.38);
+    }else model.g.scale.setScalar(1.38);
+    if(kind==="wolf"&&openingVillageLoop()&&introStep===1)model.g.scale.x*=1.12;
   }
   const hpBase =
       {
@@ -3268,7 +4479,7 @@ function spawnEnemy(x = null, z = null, kindOverride = null) {
     hp = hpBase + (villageRules?Math.min(day,20):day) * (kind === "boss" ? 35 : 7);
   model.g.position.set(x, 0.5, z);
   const bb = box(kind === "boss" ? 1.25 : 0.8, 0.1, 0.05, 0x222222);
-  bb.position.y = kind === "boss" ? 3.4 : 2.1;
+  bb.position.y = kind === "boss" ? 3.4 : model.barY || 2.1;
   model.g.add(bb);
   model.g.userData.hpBack = bb;
   const bf = box(
@@ -3313,7 +4524,7 @@ function spawnEnemy(x = null, z = null, kindOverride = null) {
     atkT: 0,
     bar: bf,
     walkT: dailyRandom('combat') * 6,
-    targetOutpost,
+    targetOutpost, ingress: coldVillageArt() && kind==="thrower" && Math.hypot(x,z)>=23 ? {x,z} : null,
   });
   if(villageTacticsActive()&&kind!=='boss'){const e=enemies.at(-1);e.targetOutpost=null;}
   if (kind === "boss") announceDragon(enemies.at(-1));
@@ -3322,6 +4533,34 @@ function spawnEnemy(x = null, z = null, kindOverride = null) {
 function spawnEnemyPack() {
   const allowance = nightSpawnAllowance();
   if (allowance <= 0) return;
+  if(openingVillageLoop()&&waveLeft===nightEnemyCount(day)){
+    // Two wolves break through the same line the player just fortified.
+    const post=firstWatchPost();
+    if(post?.built){
+      for(const [dx,dz] of [[-3.85,1.05],[-5.05,2.0]].slice(0,allowance)){
+        spawnEnemy(post.x+dx,post.z+dz,"wolf");burst(post.x+dx,.56,post.z+dz,0x9db7d3,4);waveLeft--;
+      }
+      spawnT=3.4;return;
+    }
+  }
+  if(openingVillageLoop()&&villageDepth.openingTowerHit&&waveLeft===nightEnemyCount(day)-2){
+    const entry=[[-3.4,9.45],[-.75,10.7]];
+    for(const [x,z] of entry.slice(0,allowance)){
+      const step=[0,.8,-.8,1.6].find(dx=>!solidAt(x+dx,z))??0;
+      spawnEnemy(x+step,z,"wolf");const e=enemies.at(-1);e.openingFlank=true;
+      burst(x+step,.65,z,0xb9d9e8,7);waveLeft--;
+    }
+    spawnT=2.8;return;
+  }
+  if(basinNorthWatch()){
+    const ordinal=nightEnemyCount(day)-waveLeft, count=Math.min(3,allowance);
+    for(let i=0;i<count;i++){
+      const n=ordinal+i, lane=[0,-1.5,1.5][n%3], breaker=n===0||n===6;
+      spawnEnemy(lane,-territoryRaidRadius(0,-1,18+(n%3)*1.25),breaker?"breaker":"wolf");waveLeft--;
+    }
+    spawnT=2.15;return;
+  }
+  if(stormFrontSpawn())return;
   if(bossFlank && !bossFlank.bossSpawned && waveLeft===5) {
     bossFlank.bossSpawned=true;
     const a=nextRaid?.angle||0,r=R_INNER-1.2;
@@ -3330,7 +4569,7 @@ function spawnEnemyPack() {
     return;
   }
   const a = stageSpawnAngle(),
-    r = R_INNER - 1.2,
+    r = territoryRaidRadius(Math.cos(a),Math.sin(a),R_INNER-1.2),
     baseX = Math.round(Math.cos(a) * r),
     baseZ = Math.round(Math.sin(a) * r),
     pack =
@@ -3355,8 +4594,20 @@ function makeReadableAxe(){
  const collar=box(.29,.31,.28,0x345563);collar.position.y=.25;g.add(collar);
  return g;
 }
+function makeTowerBolt(){
+  // A rigid, directional steel bolt, unlike tumbling resource pickups.
+  const m=new THREE.Mesh(new THREE.BoxGeometry(.072,.072,1.30),new THREE.MeshBasicMaterial({color:0xeafcff}));
+  const head=new THREE.Mesh(new THREE.ConeGeometry(.19,.42,4),new THREE.MeshBasicMaterial({color:0xf2ffff}));
+  head.rotation.x=Math.PI*.5;head.position.z=.73;m.add(head);
+  const rail=new THREE.Mesh(new THREE.BoxGeometry(.10,.10,.68),new THREE.MeshBasicMaterial({color:0x5ddbff}));
+  rail.position.z=-.53;m.add(rail);
+  const flechette=new THREE.Mesh(new THREE.BoxGeometry(.35,.036,.26),new THREE.MeshBasicMaterial({color:0x73d8ff}));
+  flechette.position.z=-.71;m.add(flechette);
+  m.userData.towerBolt=true;
+  return m;
+}
 function shootArrow(from, dir, dmg, home,kind="arrow") {
-  const m=kind==='axe'?makeReadableAxe():new THREE.Mesh(new THREE.BoxGeometry(.14,.14,.95),new THREE.MeshBasicMaterial({color:0xffd45c}));
+  const m=kind==='axe'?makeReadableAxe():kind==='arrow'?makeTowerBolt():new THREE.Mesh(new THREE.BoxGeometry(.14,.14,.95),new THREE.MeshBasicMaterial({color:0xffd45c}));
   m.position.copy(from);
   m.lookAt(from.clone().add(dir));
   scene.add(m);
@@ -3374,15 +4625,14 @@ function updateEnemies(dt, t) {
     const e = enemies[i],
       g = e.model.g;
     e.guardT=Math.max(0,(e.guardT||0)-dt);
-    if(g.userData.shield)g.userData.shield.rotation.z=e.guardT>0?Math.PI/2:0;
+    if(g.userData.shield)g.userData.shield.rotation.z=e.guardT>0?(e.model.rig?.36:Math.PI/2):0;
     if (e.hp <= 0) {
       if (e.kind === "boss") bossDefeated = true;
       spawnDeathEffect(e);
       enemies.splice(i, 1);
-      if(e.siegeMark)disposeObject(e.siegeMark);
-      wood += villageDepthActive()?1:4;
-      coal += villageDepthActive()?0:2;
-      if(survivalEnabled)queueBattleReward();
+      clearSiegeVisual(e);
+      const income=stormKillIncome(),w=stormDeposit("wood",income.wood),c=stormDeposit("coal",income.coal);
+      if(survivalEnabled)queueBattleReward(w,c);
       else {worldPop("木材 +4 · 石炭 +2",g.position.clone().add(new THREE.Vector3(0,2,0)),"#ffe4ac");
       spawnPickupTrail(g.position.x,1.2,g.position.z,0xe3ba79,2,player.position.clone(),enemies.length===0||e.kind==='boss'?2.7:2);
       spawnPickupTrail(g.position.x,1.2,g.position.z,0x8ea4c4,1,player.position.clone(),2);
@@ -3404,7 +4654,8 @@ function updateEnemies(dt, t) {
       updateDragon(e, dt);
       continue;
     }
-    if(updateVillageSiege(e,dt))continue;
+    if(updateVillageSiege(e,dt)){settleEnemyPose(e);continue;}
+    cueOpeningWolf(e);
     e.walkT += dt * e.sp * 3;
 
     if (
@@ -3431,25 +4682,37 @@ function updateEnemies(dt, t) {
         }
       });
     }
+    const relay=stormRelayTarget(e),detour=relay?stormRelayDetour(g.position):null;
+    if(relay){tx=(detour||relay).x;tz=(detour||relay).z;}
+    if(coldVillageArt())e.stormAim={x:(relay||{x:tx}).x,z:(relay||{z:tz}).z};
     const dx = tx - g.position.x,
       dz = tz - g.position.z,
       d = Math.hypot(dx, dz);
     g.rotation.y = Math.atan2(dx, dz) - Math.PI / 2;
-    e.model.legs.forEach(
-      (l, li) => (l.rotation.x = Math.sin(e.walkT + li * Math.PI) * 0.6),
-    );
+    if(e.model.runner){
+      const motion=settings.motion?1:0, cycle=e.walkT*(e.kind==="wolf"?1.22:1), pace=d>1.8?1:.32;
+      e.model.runner.position.y=motion*pace*(.015+.07*Math.max(0,Math.sin(cycle*2)));
+      e.model.runner.rotation.z=motion*(pace*.085*Math.cos(cycle*2)-(d<1.8?.13:0));
+      e.model.tail.rotation.y=motion*.19*Math.sin(cycle-.6);
+      e.model.head.rotation.z=motion*(d<2.4?-.22:Math.cos(cycle*2)*.063);
+      e.model.jaw.rotation.z=motion*(d<2.4&&e.atkT<.44?-.30:-.05);
+      if(openingVillageLoop()&&(introStep===1||e.openingFlank)&&motion&&d>1.8&&gameElapsed-(e.powderCueAt??-1)>.29){e.powderCueAt=gameElapsed;const w=g.position;burst(w.x-dx/d*.45,.54,w.z-dz/d*.45,0xb7d2e0,2);}
+      e.model.legs.forEach((l,li)=>{const a=cycle+[0,2.1,3.1,5.2][li];l.rotation.z=motion*pace*.62*Math.sin(a);l.position.y=.49+motion*pace*.042*Math.max(0,Math.cos(a));});
+    }else if(!e.model.rig)e.model.legs.forEach((l,li)=>(l.rotation.x=Math.sin(e.walkT+li*Math.PI)*.6));
     if (
-      d < 1.8 &&
+      !detour && d < 1.8 &&
       !(e.kind === "breaker" && !e.targetOutpost && (tx !== 0 || tz !== 0))
     ) {
       e.atkT -= dt;
       if (e.atkT <= 0) {
         e.atkT = 0.9;
-        if (e.targetOutpost) {
+        if(relay)hurtStormRelay(e.dmg);
+        else if (e.targetOutpost) {
           damageOutpost(e.targetOutpost, e.dmg);
           burst(e.targetOutpost.x, 1, e.targetOutpost.z, 0xff7733, 6);
         } else {
           baseHP -= e.dmg;
+          if(coldVillageArt())sfx("furnaceHit");
           // Attacks damage camp HP, never also drain furnace fuel.
           burst(0, 1, 0, 0xff7733, 8);
           shake = 3;
@@ -3458,8 +4721,9 @@ function updateEnemies(dt, t) {
         updateHUD();
       }
     } else {
-      const nx2 = g.position.x + (dx / (d || 1)) * e.sp * ((e.slowUntil||0)>gameElapsed?.55:1) * dt,
-        nz2 = g.position.z + (dz / (d || 1)) * e.sp * ((e.slowUntil||0)>gameElapsed?.55:1) * dt,
+      const stride=e.sp*((e.slowUntil||0)>gameElapsed?.55:1)*dt;
+      const nx2 = g.position.x + (dx / (d || 1)) * stride,
+        nz2 = g.position.z + (dz / (d || 1)) * stride,
         s = solidAt(nx2, nz2);
       if (s) {
         e.atkT -= dt;
@@ -3471,20 +4735,26 @@ function updateEnemies(dt, t) {
             const [bx, by, bz] = bk[0].split(",").map(Number),
               st = defenseState.get(bk[0]);
             if (st) st.hp = s.hp;
+            if(st?.type==="wall"&&e.kind==="breaker")stormDoorStrike(bx,bz);
             burst(bx, by + 0.5, bz, 0xc49a63, 4);
             if (s.hp <= 0) {
               removeBlock(bx, by, bz);
               burst(bx, by + 0.5, bz, 0x888888, 14);
-              toast("🧱 防衛オブジェクトが破壊された!");
+              if(coldVillageArt()&&st?.type==="wall"){
+                const side=Math.abs(bx)>Math.abs(bz)?(bx>0?"東":"西"):(bz>0?"南":"北");
+                toast(side+"の"+(isGateWall(bx,bz)?"門":"板壁")+"が壊れた");
+              }else toast("🧱 防衛オブジェクトが破壊された!");
             }
           }
         }
       } else {
-        if(!regionCollision(nx2,nz2)){g.position.x=nx2;g.position.z=nz2;}
-        else{const stride=e.sp*dt;for(const sign of [-1,1]){const sx=g.position.x-sign*dz/(d||1)*stride,sz=g.position.z+sign*dx/(d||1)*stride;if(!regionCollision(sx,sz)&&!solidAt(sx,sz)){g.position.x=sx;g.position.z=sz;break;}}}
+        if(!regionCollision(nx2,nz2)&&!e.pathSide){g.position.x=nx2;g.position.z=nz2;}
+        else{const q=chooseEnemyGroundStep(e,dx,dz,stride);if(q){g.rotation.y=Math.atan2(q.x-g.position.x,q.z-g.position.z)-Math.PI/2;g.position.x=q.x;g.position.z=q.z;}}
       }
     }
+    settleEnemyPose(e,d<1.8);
     e.bar.scale.x = Math.max(0.01, e.hp / e.max);
+    if(coldVillageArt()&&e.kind!=="boss"){e.bar.visible=e.hp<e.max;g.userData.hpBack.visible=e.bar.visible;}
   }
 }
 
@@ -3509,10 +4779,17 @@ function updateProjectiles(dt, t) {
             .closestPointToPoint(enemyAimPoint(e), true, new THREE.Vector3())
             .distanceTo(enemyAimPoint(e)) < (e.kind === "boss" ? 1.25 : 0.8)
         ) {
+          const beforeHp=e.hp;
           applyTacticHit(a,e);
+          if(a.openingTower&&e.hp<beforeHp&&openingVillageLoop()&&!villageDepth.openingTowerHit){
+            villageDepth.openingTowerHit=true;firstVolleyImpactAt=gameElapsed;
+            const p=enemyAimPoint(e);burst(p.x,p.y,p.z,0xffca75,12);spawnVoxelBreakup(p.x,p.y,p.z,0xffce8d,4);
+            impactPulse(p.x,p.z,0xffc476,1.35);sfx("firstWatchHit");
+          }
           if(a.kind==='axe'){spawnVoxelBreakup(a.m.position.x,a.m.position.y,a.m.position.z,0xb7d5df,3);sfx("axeHit");if(settings.motion)shake=Math.max(shake,.35);}
           else if(a.kind==='bullet')sfx('gunHit');
-          burst(a.m.position.x, a.m.position.y, a.m.position.z, 0xffe08a, 3);
+          if(a.m.userData.towerBolt&&e.hp<beforeHp){burst(a.m.position.x,a.m.position.y,a.m.position.z,0xc6f5ff,3);}
+          else if(!a.m.userData.towerBolt)burst(a.m.position.x, a.m.position.y, a.m.position.z, 0xffe08a, 3);
           dead = true;
           break;
         }
@@ -3538,6 +4815,8 @@ function updateProjectiles(dt, t) {
 }
 
 
+
+
 // ---- resources ----
 // resources system — v12, integrated from the deployed v11.
 
@@ -3558,6 +4837,18 @@ function makeWorker(i) {
   hat.position.y = 1.47;
   g.add(hat);
   addVoxelDetails(g, [[0.14, 0.08, 0.39, 0xead6a5, 0, 1.42, 0]]);
+  if(coldVillageArt()){
+    for(const old of [...g.children])disposeObject(old);
+    const coat=[0x356d73,0xa7783e,0x636286,0x3b596e][i%4],edge=[0x76b7ab,0xe8bd6c,0xd5b3a0,0xb2cfe4][i%4];
+    const garb=frostFacets([[.40,.32,.25],[.67,.47,.34],[1.29,.47,.34],[1.47,.34,.27]],coat);g.add(garb);
+    const hood=frostFacets([[1.4,.31,.29],[1.56,.385,.34],[1.95,.31,.31],[2.14,.12,.13]],0x364552);g.add(hood);
+    addVoxelDetails(g,[[.58,.37,.20,0xf2c69f,0,1.72,.29],[.76,.14,.66,edge,0,1.45,.055],[.51,.11,.58,0x352e2d,0,.80,.06],[.23,.32,.26,0x523e30,.36,1.23,-.15],[.10,.40,.055,0xdebe77,.16,1.15,.36],[.11,.18,.07,0x492d27,-.13,1.72,.412],[.11,.18,.07,0x492d27,.13,1.72,.412]]);
+    g.userData.step=[-1,1].map(d=>{const leg=vbox(.27,.51,.31,0x2d3d4e,d*.21,.4,0);leg.geometry.translate(0,-.18,0);g.add(leg);return leg;});
+    for(const d of [-1,1])g.add(vbox(.27,.63,.31,coat,d*.53,1.11,0));
+    g.add(vbox(.25,.23,.21,0xdea272,.53,.82,.14));
+    const lantern=makeTitleLantern();lantern.scale.setScalar(.40);lantern.position.set(.58,.55,.23);g.add(lantern);
+    g.scale.setScalar(1.13);
+  }
   g.position.set((i % 2 ? 1 : -1) * (1 + i * 0.25), 0.5, 1.5);
   scene.add(g);
   workerObjs.push({
@@ -3574,25 +4865,86 @@ function ensureWorkers() {
     makeWorker(workerObjs.length);
 }
 
-function findResourceNear(pos) {
-  let best = null,
-    bd = 1e9;
-  for (const e of blockArr) {
-    if (!["wood", "leaf", "coal", "iron"].includes(e.b.t)) continue;
-    const d = (e.x - pos.x) ** 2 + (e.z - pos.z) ** 2;
-    if (d < bd) {
-      bd = d;
-      best = e;
+const HARVEST_RADIUS = 2.05, HARVEST_NOTICE_RADIUS = 4.6;
+const harvestKinds = Object.freeze({
+  wood: { name: "木材", icon: "▤", ink: "#ffd89b", css: "#f3bb6e", hex: 0xdfaa6d },
+  coal: { name: "石炭", icon: "◆", ink: "#e1dcff", css: "#bba5fb", hex: 0x9c87c6 },
+  iron: { name: "鉄", icon: "⬢", ink: "#d6f8c9", css: "#a5dda3", hex: 0x87d19e },
+});
+let resourceCue;
+function resourceNodeAt(x, z) {
+  // Leaf cells have no own silhouette, and the crown is not a second resource.
+  // Accept upper stems from pre-existing worker-affected saves as a legacy root.
+  for (let y = 1; y <= 3; y++) {
+    const b = blockAt(x, y, z);
+    if (b?.t === "wood" || b?.t === "coal" || b?.t === "iron")
+      return { x, y, z, b, kind: b.t };
+  }
+  return null;
+}
+function resourceUsable(node) {
+  return !!node && stormStockRoom(node.kind) > 0;
+}
+function nearestHarvestNode(pos, radius, usableOnly = true) {
+  let best = null, distance = radius ** 2;
+  for (let x = Math.ceil(pos.x - radius); x <= Math.floor(pos.x + radius); x++)
+    for (let z = Math.ceil(pos.z - radius); z <= Math.floor(pos.z + radius); z++) {
+      const d = (x - pos.x) ** 2 + (z - pos.z) ** 2;
+      if (d > distance || (best && d === distance)) continue;
+      const node = resourceNodeAt(x, z);
+      if (!node || (usableOnly && !resourceUsable(node))) continue;
+      distance = d;
+      best = node;
     }
+  return best;
+}
+function findResourceNear(pos) {
+  let best = null, bd = Infinity;
+  const available={wood:stormStockRoom("wood"),coal:stormStockRoom("coal"),iron:stormStockRoom("iron")};
+  // Logical blocks are indexed already; resources without a primary trunk/ore cell
+  // are scenic only. Respect travel/collision so an idle worker has no false target.
+  for (const {x, y, z, b} of blockArr) {
+    if (y < 1 || y > 3 || !harvestKinds[b.t] || (y > 1 && resourceNodeAt(x,z)?.y !== y)) continue;
+    if (Math.max(Math.abs(x),Math.abs(z)) > villageTravelLimit() || regionCollision(x,z)) continue;
+    const node={x,y,z,b,kind:b.t};
+    if (!available[node.kind]) continue;
+    const d = (x - pos.x) ** 2 + (z - pos.z) ** 2;
+    if (d < bd) { bd = d; best = node; }
   }
   return best;
+}
+function showResourceCue(node) {
+  if (!node || !running || paused) { if (resourceCue) resourceCue.hidden = true; return; }
+  const v = new THREE.Vector3(node.x, .94, node.z).project(camera);
+  const rect = renderer.domElement.getBoundingClientRect(),
+    left = (v.x*.5+.5)*rect.width, top = (.5-v.y*.5)*rect.height;
+  if (v.z < -1 || v.z > 1 || left < 45 || left > rect.width-45 || top < 108 || top > rect.height-110) {
+    if(resourceCue)resourceCue.hidden=true;
+    return;
+  }
+  if (!resourceCue) {
+    resourceCue = document.createElement("div");
+    resourceCue.id = "harvestCue";
+    resourceCue.setAttribute("aria-hidden", "true");
+    Object.assign(resourceCue.style,{position:"absolute",pointerEvents:"none",transform:"translate(-50%,8px)",zIndex:"4",borderRadius:"8px",fontSize:"12px",lineHeight:"20px",fontWeight:"800",whiteSpace:"nowrap",padding:"0 7px",background:"#172b38ed",boxShadow:"0 2px 4px #0008"});
+    $("gameViewport").appendChild(resourceCue);
+  }
+  const kind=harvestKinds[node.kind], usable=resourceUsable(node);
+  resourceCue.textContent=kind.icon+" "+kind.name+(usable?"":" 満杯");
+  resourceCue.style.left=left+"px";
+  resourceCue.style.top=top+"px";
+  resourceCue.style.color=usable?kind.ink:"#efdad4";
+  resourceCue.style.border="1px solid "+(usable?kind.css:"#a78d86");
+  resourceCue.hidden=false;
 }
 
 function updateWorkers(dt, t) {
   ensureWorkers();
   workerObjs.forEach((w, idx) => {
     w.workT -= dt;
+    w.resourceLookT=Math.max(0,(w.resourceLookT||0)-dt);
     w.shootCD -= dt;
+    if(w.g.userData.step)w.g.userData.step.forEach((l,i)=>l.rotation.x=settings.motion&&w.target?Math.sin(t*9+idx+i*Math.PI)*.36:0);
     if (phase === "night") {
       let enemy = null,
         bd = 6.2;
@@ -3627,9 +4979,10 @@ function updateWorkers(dt, t) {
         return;
       }
     }
-    if (!w.target || !blockAt(w.target.x, w.target.y, w.target.z))
-      w.target = findResourceNear(w.g.position);
+    if (w.target && (!resourceUsable(w.target) || !resourceNodeAt(w.target.x, w.target.z))) w.target=null;
+    if (!w.target && !w.resourceLookT) { w.target=findResourceNear(w.g.position); w.resourceLookT=.4; }
     if (w.target) {
+      if(openBasinMode()&&idx===0&&!w.roleShown&&day===2&&phase==="day"&&Math.hypot(w.g.position.x-pPos.x,w.g.position.z-pPos.z)<4.8){w.roleShown=true;worldPop(w.target.b.t==="coal"?"石炭を拾う":"木を集める",w.g.position.clone().add(new THREE.Vector3(0,2.25,0)),"#fae2a8");}
       const dx = w.target.x - w.g.position.x,
         dz = w.target.z - w.g.position.z,
         d = Math.hypot(dx, dz);
@@ -3638,28 +4991,8 @@ function updateWorkers(dt, t) {
         w.g.position.z += (dz / d) * 1.7 * dt;
         w.g.rotation.y = Math.atan2(dx, dz);
       } else if (w.workT <= 0) {
-        const b = blockAt(w.target.x, w.target.y, w.target.z);
-        if (b) {
-          if(b.t === "iron")iron+=2;else if (b.t === "coal") coal += 2;
-          else wood += 2;
-          spawnPickupTrail(
-            w.target.x,
-            w.target.y + 0.55,
-            w.target.z,
-            b.t === "coal" ? 0x8ea4c4 : 0xe3ba79,
-            5,
-            player.position.clone().add(new THREE.Vector3(0, 1.1, 0)),
-          );
-          removeBlock(w.target.x, w.target.y, w.target.z);
-          burst(
-            w.target.x,
-            w.target.y + 0.5,
-            w.target.z,
-            b.t === "coal" ? 0x454a56 : 0x8a5a2b,
-            5,
-          );
-          updateHUD();
-        }
+        const target = resourceNodeAt(w.target.x, w.target.z);
+        if (resourceUsable(target)) harvestWorkerNode(target, w.g);
         w.target = null;
         w.workT = 1.3 + dailyRandom('resource');
       }
@@ -3721,81 +5054,70 @@ function updateResourceRespawn(dt) {
   if(baseLevel>=3&&countBlocksOfType(["iron"])<12)spawnResourceNode("iron");
 }
 
-function harvestCluster(x, y, z, type) {
-  let woodGain = 0,
-    coalGain = 0, ironGain=0,
-    removed = [];
-  if (type === "coal" || type === "iron") {
-    for (let dx = 0; dx <= 1; dx++)
-      for (let dy = 1; dy <= 2; dy++) {
-        const b = blockAt(x + dx, dy, z);
-        if (b && b.t === type) removed.push([x + dx, dy, z, b]);
-      }
+function resourceClusterCells(node) {
+  const {x,z,kind}=node, cells=[];
+  const push=(rx,ry,rz,types)=>{
+    const b=blockAt(rx,ry,rz);
+    if (b && types.includes(b.t)) cells.push({x:rx,y:ry,z:rz,b});
+  };
+  if (kind === "wood") {
+    // Only a rooted stem owns its crown, and no earlier visual-only leaf can
+    // intercept ore. Descending order lets a worker cut from the top down.
+    for(let y=3;y>=1;y--)push(x,y,z,["wood"]);
+    for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)push(x+dx,4,z+dz,["leaf"]);
+    push(x,5,z,["leaf"]);
   } else {
-    for (let dy = 1; dy <= 5; dy++) {
-      const b = blockAt(x, dy, z);
-      if (b && (b.t === "wood" || b.t === "leaf")) removed.push([x, dy, z, b]);
-    }
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dz = -1; dz <= 1; dz++) {
-        const b = blockAt(x + dx, 4, z + dz);
-        if (b && b.t === "leaf") removed.push([x + dx, 4, z + dz, b]);
-      }
+    // Some ore pockets extend to the right of the authored center. Resolve
+    // both approaches without collecting any diagonally separated node.
+    const neighbor=blockAt(x-1,1,z)?.t===kind&&blockAt(x+1,1,z)?.t!==kind?-1:1;
+    for(const dx of [0,neighbor])for(let y=3;y>=1;y--)push(x+dx,y,z,[kind]);
   }
-  const uniq = [],
-    seen = new Set();
-  for (const r of removed) {
-    const k = r[0] + "," + r[1] + "," + r[2];
-    if (!seen.has(k)) {
-      seen.add(k);
-      uniq.push(r);
-    }
+  return cells;
+}
+function harvestResourceCells(node, cells, person = null) {
+  if (!cells.length || !resourceUsable(node)) return 0;
+  const {x,y,z,kind}=node, style=harvestKinds[kind];
+  let amount=0;
+  for(const c of cells) {
+    if(!resourceUsable(node))break;
+    const yieldSize=c.b.t==="leaf"?1:2;
+    const accepted=stormDeposit(kind,yieldSize);
+    if(!accepted)break;
+    amount+=accepted;
+    blocks.delete(key(c.x,c.y,c.z));
+    spawnVoxelBreakup(c.x,c.y+.5,c.z,style.hex,person?1:2);
   }
-  if (!uniq.length) return false;
-  for (const [rx, ry, rz, b] of uniq) {
-    if(b.t === "iron")ironGain+=2;else if (b.t === "coal") coalGain += 2;
-    else woodGain += b.t === "wood" ? 2 : 1;
-    blocks.delete(key(rx, ry, rz));
-    spawnVoxelBreakup(
-      rx,
-      ry + 0.5,
-      rz,
-      b.t === "coal" ? 0x53677c : b.t === "leaf" ? 0xa9c9cb : 0xbb8853,
-      3,
-    );
+  // Cap handling may leave part of a stem/ore for later, but decorative
+  // canopy must not survive as a ghost once the last stem is gone.
+  if (kind === "wood" && !resourceNodeAt(x,z)) {
+    for(const c of resourceClusterCells(node))if(c.b.t==="leaf")blocks.delete(key(c.x,c.y,c.z));
   }
+  if(!amount)return 0;
   rebuild();
-  harvestFeedback(x, y, z, type);
-  if (woodGain) {
-    wood += woodGain;
-    gatheredWood += woodGain;
-    sfx("wood");
-    spawnPickupTrail(
-      x,
-      1.2,
-      z,
-      0xe3ba79,
-      Math.min(16, 6 + Math.ceil(woodGain / 2)),
-      player.position.clone().add(new THREE.Vector3(0, 1.1, 0)),
-    );
-    worldPop("+" + woodGain + " 木材", new THREE.Vector3(x, 2.2, z), "#ffd28b");
+  if(!person){
+    harvestFeedback(x,y,z,kind);
+    if(kind==="wood")gatheredWood+=amount;
+    sfx(kind==="wood"?"wood":"coal");
   }
-  if (coalGain) {
-    coal += coalGain;
-    sfx("coal");
-    spawnPickupTrail(
-      x,
-      1.2,
-      z,
-      0x8ea4c4,
-      Math.min(14, 5 + Math.ceil(coalGain / 2)),
-      player.position.clone().add(new THREE.Vector3(0, 1.1, 0)),
-    );
-    worldPop("+" + coalGain + " 石炭", new THREE.Vector3(x, 2.2, z), "#b8d3ff");
-  }
-  if(ironGain){iron+=ironGain;sfx("coal");spawnPickupTrail(x,1.2,z,0x92ccdc,6,player.position.clone());worldPop("+"+ironGain+" 鉄",new THREE.Vector3(x,2.2,z),"#b8e8ff");}
+  const dest=person?person.position.clone().add(new THREE.Vector3(0,1.15,0)):player.position.clone().add(new THREE.Vector3(0,1.1,0));
+  showHarvestParcel(x,.88,z,style.hex,dest,!person,kind,amount);
+  worldPop(style.icon+" +"+amount+" "+style.name,new THREE.Vector3(x,1.65,z),style.ink,style.css);
   updateHUD();
-  return true;
+  return amount;
+}
+function harvestWorkerNode(node,worker) {
+  const cells=resourceClusterCells(node).filter(c=>c.x===node.x&&c.z===node.z&&c.b.t===node.kind);
+  return harvestResourceCells(node,cells.slice(0,1),worker);
+}
+function harvestCluster(x,y,z,type) {
+  const node=resourceNodeAt(x,z);
+  if (!node || node.kind !== type) return false;
+  // Frontload the full crown while its own stem exists. When there is only
+  // room for part, leave stem until last so the marker and model still agree.
+  const cells=resourceClusterCells(node);
+  if(type==="wood"&&stormStockRoom("wood")<cells.reduce((sum,c)=>sum+(c.b.t==="leaf"?1:2),0))
+    cells.sort((a,b)=>Number(a.b.t!=="leaf")-Number(b.b.t!=="leaf")||b.y-a.y);
+  return harvestResourceCells(node,cells)>0;
 }
 
 function spawnRescueSurvivor() {
@@ -3843,22 +5165,12 @@ function updateRescue() {
 
 function updateAutoHarvest(dt, t) {
   harvestT -= dt;
-  if (harvestT <= 0) {
-    harvestT = 0.25;
-    const px = Math.round(pPos.x),
-      pz = Math.round(pPos.z);
-    outer: for (let dx = -1; dx <= 1; dx++)
-      for (let dz = -1; dz <= 1; dz++)
-        for (let y = 1; y <= 5; y++) {
-          const tx = px + dx,
-            tz = pz + dz,
-            b = blockAt(tx, y, tz);
-          if (b && (b.t === "wood" || b.t === "leaf" || b.t === "coal" || b.t === "iron")) {
-            harvestCluster(tx, y, tz, b.t);
-            break outer;
-          }
-        }
-  }
+  if (harvestT > 0) return;
+  harvestT = 0.18;
+  const notice=nearestHarvestNode(pPos,HARVEST_NOTICE_RADIUS,false);
+  const usable=nearestHarvestNode(pPos,HARVEST_RADIUS);
+  showResourceCue(usable||notice);
+  if (usable && harvestCluster(usable.x,usable.y,usable.z,usable.kind)) showResourceCue(null);
 }
 
 
@@ -3887,9 +5199,52 @@ function updateObjective() {
       : "残り " + (waveLeft + enemies.length) + "体";
 }
 
+const statusTracks={fuel:null,camp:null};
+function resetConditionHud(){
+ statusTracks.fuel=statusTracks.camp=null;
+}
+function conditionMeter(kind,v,max,now){
+ const el=$(kind==="fuel"?"conditionFuel":"conditionCamp"),stem=kind==="fuel"?"conditionFuel":"conditionCamp", pct=Math.max(0,Math.min(100,v/max*100));
+ const old=statusTracks[kind], loss=old?Math.max(0,old.value-v):0, hard=kind==="fuel"?loss>=4:loss>=1;
+ const wasLow=old?.low===true,low=kind==="fuel"?v<=25:v<=max*.30,empty=v<=0;
+ const newHit=hard&&!wasLow||hard&&kind==="camp"||hard&&now-(old?.eventAt??-999)>.65;
+ let trail=old?.trail??pct;
+ if(!old||v>old.value+.1)trail=pct;
+ else if(loss>0)trail=Math.max(trail,old.pct);
+ if(old&&now>old.holdUntil)trail=Math.max(pct,trail-Math.max(0,now-old.now)*36);
+ const threshold=!!old&&low&&!wasLow, playEvent=!!old&&(newHit||threshold);
+ let eventAt=old?.eventAt??-999, holdUntil=old?.holdUntil??0;
+ let delta=old?.delta??0;
+ if(old&&v>old.value+.1){eventAt=-999;holdUntil=0;delta=0;}
+ if(playEvent){
+   holdUntil=now+.44;delta=hard?Math.max(1,Math.round(loss)):0;eventAt=now;
+   const at=kind==="fuel"?fireGroup.position:new THREE.Vector3(0,0,0);
+   if(settings.motion){
+     impactPulse(at.x,at.z,kind==="fuel"?0xffc480:0xff786b,kind==="fuel"?1.55:2.15);
+     if(hard)worldPop((kind==="fuel"?"燃料 −":"拠点 −")+delta+(kind==="fuel"?"%":""),new THREE.Vector3(at.x,2.8,at.z),kind==="fuel"?"#ffe1a8":"#ffc0ae");
+   }
+ }
+ el.style.setProperty("--level",pct+"%");el.style.setProperty("--tail",Math.max(pct,trail)+"%");
+ el.dataset.hit=String(now-eventAt<.90);el.dataset.low=String(low);
+ const value=Math.max(0,kind==="fuel"?Math.floor(v):Math.ceil(v));
+ if($(stem+"Value").textContent!==String(value))$(stem+"Value").textContent=String(value);
+ const text=empty?(kind==="fuel"?"火が消えた":"拠点が崩れた"):low?(kind==="fuel"?"燃料わずか":"拠点が危ない"):"";
+ const state=$(stem+"State");if(state.textContent!==text)state.textContent=text;
+ const badge=$(stem+"Loss"), lossText=delta>0&&now-eventAt<1.20?"−"+delta:"";
+ if(badge.textContent!==lossText)badge.textContent=lossText;
+ statusTracks[kind]={value:v,pct,trail,holdUntil,now,eventAt,delta,low};
+}
+function updateConditionHud(){
+ const active=coldVillageArt()&&running&&!paused&&introStep>=4&&!upgrading, el=$("conditionHUD"), viewport=$("gameViewport");
+ el.hidden=!active;viewport.dataset.condition=String(active);
+ if(!active){resetConditionHud();return;}
+ conditionMeter("fuel",fuel,100,gameElapsed);conditionMeter("camp",baseHP,Math.max(1,baseMax),gameElapsed);
+}
 const resourceHudValues = new Map();
 function updateHUD() {
+  updateConditionHud();
   $("gameViewport").setAttribute("data-phase", phase);
+  if(coldVillageArt())$("comboLabel").textContent="連撃 ×";
   $("gameViewport").setAttribute("data-iron",String(baseLevel>=3||iron>0));
   for (const [id, value] of [
     ["wood", wood],
@@ -3918,6 +5273,9 @@ function updateHUD() {
   }
   $("wood").textContent = wood | 0;
   $("coal").textContent = coal | 0;
+  if(coldVillageArt()){
+   for(const kind of ["wood","coal"]){const max=stormStockLimit(kind);$(kind+"Limit").textContent=Number.isFinite(max)?" /"+max:"";}
+  }
   $("iron").textContent = iron | 0;
   $("day").textContent = day;
   $("stageNumber").textContent = journey?journey.index:currentStage;
@@ -4034,6 +5392,7 @@ function ensureBaseGroundTag() {
 }
 function updatePadTag(p) {
   if (p.built) return;
+  if(p.district){p.tag.userData.suppressed=!padUnlocked(p);if(!padUnlocked(p))return;}
   const c = getBuildCost(p),
     locked = baseLevel < requiredBaseLevel(p.type),
     ready = padReady(p);
@@ -4067,6 +5426,11 @@ function updateWorldLabels() {
   for (const st of defenseState.values()) {
     st.tag.userData.built = true;
     st.tag.userData.locked = false;
+    if(openBasinMode()&&st.type==='wall'){
+      const ready=canRepairCamp()&&st.hp<st.maxHp&&wood>=8;
+      setGroundTag(st.tag,"防衛線 · 拠点 Lv."+baseLevel,st.hp<st.maxHp?"補修 / 木材8":"健全",ready?"#86f0b1":"#adcbd5");
+      setTagState(st.tag,{ready});continue;
+    }
     const max = st.level >= MAX_DEF_LV,
       c = getUpgradeCost(st),
       ready = phase === "day" && !max && canAfford(c);
@@ -4169,7 +5533,7 @@ function projectGroundTags(t) {
           : "#50677a",
     );
     ring.material.transparent=true;ring.material.opacity=ready?1:.2;
-    if(pad&&!built&&!ready&&running&&phase==='day'&&groundTagDistance(g)<5){ring.visible=true;ring.material.color.set(0x78939d);}
+    if(pad&&!built&&!ready&&running&&phase==='day'&&groundTagDistance(g)<5&&(!coldVillageArt()||selected)){ring.visible=true;ring.material.color.set(0x78939d);}
     el.style.visibility = "hidden";
     if(phase === "night"){ring.visible=false;continue;}
     // Two small resource marks stay attached to nearby empty sites; no explanation cards.
@@ -4350,11 +5714,12 @@ function completeSite(s) {
   if (defenseOverlapsPlayer(p.type, p.x, p.z)) return false;
   disposeObject(s.g);
   const y = 1,
-    hp = getDefenseMaxHp(p.type, 1);
+    lv = p.type==='wall'&&openBasinMode()?baseLevel:1,
+    hp = getDefenseMaxHp(p.type, lv);
   setBlock(p.x, y, p.z, p.type, hp);
   defenseState.set(key(p.x, y, p.z), {
     type: p.type,
-    level: 1,
+    level: lv,
     hp,
     maxHp: hp,
     investment:p.investment?{...p.investment}:undefined,
@@ -4409,6 +5774,7 @@ const joyBase = $("joyBase"),
 function resetInput() {
   const id = joyId;
   joyId = null;
+  facilityTap = null;
   joyVec = { x: 0, y: 0 };
   for (const k of Object.keys(keys)) delete keys[k];
   joyBase.style.display = joyKnob.style.display = "none";
@@ -4419,6 +5785,7 @@ function beginThumbMovement(e){
   const canvas=renderer.domElement;
       if (
         !running ||
+        paused ||
         document.hidden ||
         contextLost ||
         joyId !== null ||
@@ -4520,8 +5887,12 @@ const RAID_TYPES = {
   bossOmen: ["混成隊：鎧・投石・破城", "今夜は門と塔で足止め。明日は霜翼竜"],
   boss: ["霜翼竜", "印を炉から離して誘導 → 光る円の外へ"],
 };
+let basinWatchUntil=-Infinity;
+function basinNorthWatch(){return openBasinMode()&&day===2;}
+function basinNorthPreview(){return basinNorthWatch()&&phase==="day"&&gameElapsed<basinWatchUntil;}
 function planRaid() {
-  if(villageRules){const side=(day+1)%4;nextRaid={kind:day<3?'wolf':day%3===0?'siege':'normal',angle:side*Math.PI/2,direction:['東','南','西','北'][side]};nightModifier=nextRaid.kind;return;}
+  if(basinNorthWatch()){nextRaid={kind:"siege",angle:Math.PI*1.5,direction:"北"};nightModifier="siege";return;}
+  if(villageRules){if(planStormFront())return;const side=(day+1)%4;nextRaid={kind:day<3?'wolf':day%3===0?'siege':'normal',angle:side*Math.PI/2,direction:['東','南','西','北'][side]};nightModifier=nextRaid.kind;return;}
   const pool =
     day < 3 ? ["normal", "wolf"] : ["wolf", "fuel", "armored", "siege"];
   const kind =
@@ -4603,7 +5974,7 @@ function costWords(c) {
   );
 }
 function actionCandidates(inspectAll=false) {
-  const list = [...villageDepthActions(inspectAll),...journeyActions(),...expeditionActions(),...equipmentActions(inspectAll)];
+  const list = [...territoryActions(inspectAll),...villageDepthActions(inspectAll),...journeyActions(),...expeditionActions(),...stormStoryActions(inspectAll),...equipmentActions(inspectAll)];
   const add = (a, distance, reach) => {
     if (inspectAll || distance <= reach) list.push({ ...a, distance });
   };
@@ -4670,10 +6041,15 @@ function actionCandidates(inspectAll=false) {
         available: fuel <= 80,
         apply: () => {
           if (fuel > 80 || coal < 10) return false;
+          const stoke=openingHearthThin();
           coal -= 10;
           fuel = Math.min(100, fuel + 40);
           showResourceDelivery({ coal: 10 }, 0, 0);
-          sfx("fuel");
+          if(stoke){
+            openingStokedAt=gameElapsed;openingWatchTempo(.8);const p=fireGroup.position;
+            const post=firstWatchPost();if(post?.built){impactPulse(post.x,post.z,0xffb779,1.35);burst(post.x,2.15,post.z,0xffbe62,7);}
+            sfx("hearthSurge");burst(p.x,1.12,p.z,0xffc17a,18);impactPulse(p.x,p.z,0xffb36d,3.25);updateHUD();
+          }else sfx("fuel");
           return true;
         },
       },
@@ -4686,7 +6062,7 @@ function actionCandidates(inspectAll=false) {
           id: "base",
           title: baseLevel>=5?"拠点 Lv.5（最大）":`拠点をLv.${baseLevel + 1}へ`,
           available:phase==='day'&&baseLevel<5,
-          effect: baseLevel>=5?"村を守る耐久・最大強化":"耐久 +120 / 攻撃と道具が進化",
+          effect: baseLevel>=5?"村を守る耐久・最大強化":openBasinMode()?"耐久 +120 / 防壁もまとめて強くなる":"耐久 +120 / 攻撃と道具が進化",
           cost: baseLevel>=5?{}:baseUpgradeCost(),
           x: 1.8,
           z: 0,
@@ -4696,10 +6072,14 @@ function actionCandidates(inspectAll=false) {
         Math.hypot(pPos.x - 1.8, pPos.z),
         1.55,
       );
-    if (inspectAll || phase === "day")
+    if (inspectAll || phase === "day" || openBasinMode()&&inNightRespite())
       for (const [k, st] of defenseState) {
         if (st.type !== "wall") continue;
         const [x, y, z] = k.split(",").map(Number);
+        if(openBasinMode()){
+          if(st.hp<st.maxHp)add({id:"wallrepair:"+k,title:typeName(st.type,x,z)+"を補修",effect:"耐久＋95 / 防壁は拠点と一緒に進化",cost:{wood:8},available:canRepairCamp(),x,z,tag:st.tag,apply:()=>repairBasinWall(st,k)},distanceToDefense(st.type,x,z),1.6);
+          continue;
+        }
         add(
           {
             id: "upgrade:" + k,
@@ -4745,7 +6125,7 @@ function chooseNearbyAction(candidates){
 function confirmDefenseUpgrade(){
   if(!running||paused||actionLatched)return false;
   const a=actionCandidates().find(a=>a.manual&&a.id===selectedDefenseActionId);
-  if(!a||a.available===false||!canAfford(a.cost)||(phase!=="day"&&!a.id.startsWith("engineer:")))return false;
+  if(!a||a.available===false||!canAfford(a.cost)||(phase!=="day"&&!a.id.startsWith("engineer:")&&!(a.id.startsWith("wallrepair:")&&inNightRespite())))return false;
   resetInput();
   if(!a.apply())return false;
   if(a.id.startsWith("equipment:")||a.id.startsWith("expedition:"))return true;
@@ -4779,39 +6159,73 @@ function updateDwell(dt) {
   actionFocus=chooseNearbyAction(actionCandidates());
   updateContextUI();
 }
+function openingVillageLoop(){return survivalEnabled&&day===1&&villageDepth?.openingLoop===true;}
+function firstWatchPost(){return buildPads.find(p=>p.index===12);}
+let firstVolleyImpactAt=-Infinity, openingGustAt=-Infinity, openingStokedAt=-Infinity, openingFirstClearAt=-Infinity;
+function openingHearthThin(){return openingVillageLoop()&&phase==="night"&&villageDepth.openingGust&&fuel<=19;}
+const OPENING_GAP={x:-3.4,z:8.3};
+function openingFlank(){return openingVillageLoop()&&phase==="night"?enemies.filter(e=>e.openingFlank&&e.hp>0):[];}
+function openingWatchTempo(ratio){
+ const post=firstWatchPost(), tower=post&&turretObjs.get(key(post.x,1,post.z));
+ if(tower?._cd>0&&!warmedWatch(post.x,post.z))tower._cd*=ratio;
+}
+function openingHearthGust(){
+ if(!openingVillageLoop()||phase!=="night"||villageDepth.openingGust)return;
+ const hit=gameElapsed>=firstVolleyImpactAt&&gameElapsed-firstVolleyImpactAt>=1.55;
+ if(!(villageDepth.openingTowerHit&&hit)&&phaseT>991)return;
+ if(!enemies.some(e=>e.hp>0)&&waveLeft===0)return;
+ villageDepth.openingGust=true;openingGustAt=gameElapsed;fuel=Math.min(fuel,17);openingWatchTempo(1.25);
+ const p=fireGroup.position;sfx("hearthGust");burst(p.x,1.05,p.z,0xc5daef,12);impactPulse(p.x,p.z,0xc6dcf3,3.25);
+ updateHUD();saveRun();
+}
+function firstWatchFraming(){
+ const post=openingVillageLoop()?firstWatchPost():null;
+ return post?.built&&Math.hypot(post.x-pPos.x,post.z-pPos.z)<5.7&&(phase==="day"||!villageDepth.openingTowerHit&&phaseT>991||gameElapsed>=firstVolleyImpactAt&&gameElapsed-firstVolleyImpactAt<1.25)?post:null;
+}
 function updateJourney(dt) {
+  if(introStep===1&&survivalEnabled&&!enemies.some(e=>e.hp>0)){
+    introStep=openingVillageLoop()?2:0;
+    openingFirstClearAt=gameElapsed;sfx("firstSafe");impactPulse(0,0,0xffca82,2.5);
+    worldPop("炉を守った",new THREE.Vector3(-1.05,2.69,.32),"#ffe4a7");saveRun();
+  }
   if (introStep === 0 && gatheredWood > 0) {
     introStep = 2;
     sfx("upgrade");
   }
-  const first = buildPads.find(
-    (p) => p.index === 12,
-  );
+  const first=firstWatchPost();
   if (introStep === 2 && first?.built) {
-    introStep = 3;
-    sfx("upgrade");
+    introStep=3;
+    if(openingVillageLoop()){cancelContext();sfx("complete");impactPulse(first.x,first.z,0xffc379,2);saveRun();}
+    else sfx("upgrade");
   }
   if (introStep === 3 && Math.hypot(pPos.x, pPos.z) < 4.5) {
     introStep = 4;
-    phaseT = 12;
+    phaseT = survivalEnabled?6:12;
+    if(survivalEnabled){sfx("fuel");impactPulse(0,0,0xffc77c,2.7);}
     saveRun();
   }
   let title, sub;
   objectiveTarget = null;
-  if (introStep < 2) {
+  if(introStep===1&&survivalEnabled){
+    const threat=enemies.filter(e=>e.hp>0).sort((a,b)=>a.model.g.position.distanceTo(pPos)-b.model.g.position.distanceTo(pPos))[0];
+    title="狼を炉に近づけるな";sub="狼に近づくと斧で迎撃";
+    if(threat)objectiveTarget={x:threat.model.g.position.x,z:threat.model.g.position.z,intent:"intercept"};
+  } else if (introStep < 2) {
     title = "1 / 3　モミの木を切ろう";
     sub = "指を滑らせて移動。近づくと自動で伐採";
     objectiveTarget = { x: -4, z: 4 };
   } else if (introStep === 2) {
-    title = "2 / 3　矢塔を建てよう";
+    title = openingVillageLoop()?"炉の前に、もう一つの守りを":"2 / 3　矢塔を建てよう";
     sub = first?.constructing
       ? "組み立て中。床の外へ出ると完成"
       : "床のそばで指を離し、建築ボタンをタップ";
     objectiveTarget = { x: (first?.x ?? -8)+1.7, z: first?.z ?? 8 };
   } else if (introStep === 3) {
     title = "3 / 3　拠点の前へ戻ろう";
-    sub = "矢塔と一緒に最初の群れを迎えよう";
+    sub = survivalEnabled?"炉に戻ると夜へ。矢塔は狼を自動で攻撃する":"矢塔と一緒に最初の群れを迎えよう";
     objectiveTarget = { x: 0, z: 3 };
+  } else if(phase==="day"&&openingVillageLoop()&&first?.built){
+    title="もうすぐオオカミが来る";sub="火のそばで守ろう。塔が矢をうつよ";
   } else if (phase === "day") {
     const prep = preparationAdvice();
     title = prep.title; sub = prep.sub; objectiveTarget = prep.target;
@@ -4842,21 +6256,65 @@ function updateJourney(dt) {
       sub=needFuel?'拠点HP0で敗北 / 石炭10で補給':'拠点HP0で敗北 / 補給済みでも迎撃を';
     }
     if(needFuel)objectiveTarget=coal>=10?{x:-1.8,z:0}:nearbyResource('coal');
-    if(nightAssault&&!frontDanger&&!needFuel)sub=nightAssault.reserve>0?`撃退後${assaultPlan().breakSeconds}秒整備 → ${nextAssaultCaption()}`:`${assaultIndex()+1}群で最後 · ${assaultForecast()}`;
+    if(firstWatchFraming()&&!frontDanger&&!needFuel){
+      title="矢塔が迎え撃つ";sub="";objectiveTarget=null;
+    }else if(survivalEnabled&&day===1&&!frontDanger&&!needFuel){
+      title=nextRaid.direction+'の炉前で迎え撃つ';
+      sub='狼のそばで斧が自動で当たる';
+      objectiveTarget={x:Math.cos(nextRaid.angle)*4.5,z:Math.sin(nextRaid.angle)*4.5,intent:"intercept"};
+    }else if(nightAssault&&!frontDanger&&!needFuel)sub=nightAssault.reserve>0?`撃退後${assaultPlan().breakSeconds}秒整備 → ${nextAssaultCaption()}`:`${assaultIndex()+1}群で最後 · ${assaultForecast()}`;
 
+  }
+  const flankChoice=openingHearthThin()&&openingFlank().length>0;
+  $("gameViewport").dataset.openingChoice=String(flankChoice);
+  if(basinNorthWatch()&&phase==="day"){
+    const gate=buildPads.find(p=>p.x===0&&p.z===-6);
+    title=gate?.built?"北門を築いた":"次は北から、破城兵";sub=gate?.built?"北門の前で止める":"北門に木材15";
+    objectiveTarget={x:0,z:gate?.built?-8:-4.75,intent:"northgate"};
+    const district=territoryAdvice();
+    if(basinClaims.includes("north")){
+      const outer=buildPads.find(p=>p.district==="north"&&p.type==="wall"&&p.x===0);
+      if(outer&&pPos.z< -15&&phaseT>8&&!outer.built){
+        title="外周の門を築く";sub="木材15 / 今夜はこの先から敵が来る";
+        objectiveTarget={x:outer.x,z:outer.z,intent:"territorybuild"};
+      }else if(outer?.built){
+        title="防衛線を外へ広げた";sub="破城兵は北の奥から";
+        objectiveTarget={x:outer.x,z:outer.z+2.0,intent:"northgate"};
+      }
+    }else if(district&&phaseT>12&&(gate?.built||pPos.z< -12)){
+      title=district.title;sub="木材24 / 灯標で防衛用地を追加";
+      objectiveTarget=district.target;
+    }
+
+  }else if(basinNorthWatch()&&phase==="night"&&fuel>=30){
+    const breaker=enemies.find(e=>e.kind==="breaker"&&e.hp>0);
+    title=breaker?"北門を壊す敵を止める":"北の道を守る";sub="";
+    objectiveTarget=breaker?{x:breaker.model.g.position.x,z:breaker.model.g.position.z,intent:"intercept"}:{x:0,z:-8,intent:"northgate"};
+  }
+  if(openingHearthThin()){
+    const flank=openingFlank();
+    title=flank.length?"狼が横から来る。火も弱った":"火が弱り、矢塔が遅い";
+    sub=flank.length?(coal>=10?"斧で止める ／ 炉で石炭10、矢塔を戻す":"斧で横から来る狼を止める"):"炉に石炭10で火を戻す。";
+    objectiveTarget=coal>=10?{x:-1.8,z:0,intent:"hearth"}:nearbyResource("coal");
+  }else if(openingVillageLoop()&&gameElapsed>=openingStokedAt&&gameElapsed-openingStokedAt<1.7){
+    title="火が戻り、矢塔が持ち直した";sub="";
   }
   $("gestureGuide").hidden = !running || introStep !== 2;
   $("gestureGuide").style.animationPlayState = settings.motion ? "running" : "paused";
   $("gameViewport").setAttribute("data-motion", String(settings.motion));
   $("gameViewport").setAttribute("data-assault", phase==='night' ? nightAssault?.mode || '' : '');
-  $("gameViewport").setAttribute("data-fuel-warning", phase==='night' && sub.includes('炉への攻撃') ? 'true' : 'false');
-  if(phase==='night'&&fuel<=0)title='消火中：防衛射撃が遅い';
+  $("gameViewport").setAttribute("data-fuel-warning", phase==='night' && (fuel<35||sub.includes('炉への攻撃')) ? 'true' : 'false');
+  if(phase==='night'&&fuel<=0)title=survivalEnabled&&villageDepth?.firstCraft==='hearth'?'消火中：近い矢塔は稼働中':'消火中：防衛射撃が遅い';
   if(journey&&phase==='day')title=(journeyGoal()?"✓ ":"")+journeyObjective();
   if(villageDepthActive()){
     title=phase==='day'?villageThreatCaption():enemies.some(e=>e.kind==='thrower')?'投石兵を止めるか、応射で守ろう':villageThreatCaption();
     if(phase==='day'){sub=villageDepth.job?'仕事を準備済み · 今夜守って完成':'拠点前で修繕・迎撃準備・村の仕事';}
     else {const e=enemies.filter(e=>e.kind==='thrower'&&e.hp>0).sort((a,b)=>a.model.g.position.distanceTo(pPos)-b.model.g.position.distanceTo(pPos))[0];if(e)objectiveTarget={x:e.model.g.position.x,z:e.model.g.position.z};}
   }
+  const front=stormChapter();
+  if(front&&phase==="night"&&day===3&&stormRelayState()?.phase==="armed"&&!needStormFuel()){title="東の灯標と村を守る";sub="略奪者が灯標を攻撃。狼は村へ。";objectiveTarget=STORM_RELAY;}
+  $("gameViewport").dataset.storyGoal=String(phase==="day"&&front?.label===title);
+  $("gameViewport").dataset.northWatch=String(basinNorthWatch()&&phase==="day");
   $("journeyTitle").textContent = title;
   $("journeySub").textContent = sub;
   if (guideRing) {
@@ -4903,6 +6361,12 @@ function nearbyResource(type) {
   return target;
 }
 function preparationAdvice() {
+  const chapter=stormChapter();
+  if(chapter&&baseHP>=baseMax*.80){
+    if(day===3&&!stormRelayState())return {title:chapter.label,sub:chapter.hint,target:STORM_RELAY};
+    if(day===4)return {title:chapter.label,sub:chapter.hint,target:{x:0,z:-7}};
+    if(day===5&&coal<28)return {title:chapter.label,sub:chapter.hint,target:nearbyResource("coal")};
+  }
   const plan=nightAssaultPlan();
   const raid=plan ? `${plan.groups.join('＋')}体 · ${assaultForecast()}${plan.groups.length>1?' / 群間'+plan.breakSeconds+'秒':''}` : `${nextRaid.direction}${currentStage===3?'＋反対側':''}から ${RAID_TYPES[nextRaid.kind][0]}`;
   if(baseHP < baseMax*.9){
@@ -4910,6 +6374,14 @@ function preparationAdvice() {
     return {title:`集落の耐久 ${Math.ceil(baseHP/baseMax*100)}% → 修理を優先`,
       sub:missing?`修理に木材30・石炭5 / ${missing==='wood'?'木':'黒い鉱石'}を集めよう`:'木材30・石炭5 / 施設をタップして確認',
       target:missing?nearbyResource(missing):{x:0,z:-2.5}};
+  }
+  const district=territoryAdvice();if(district)return district;
+  if(coldVillageArt()&&baseLevel===4){
+    const price=baseUpgradeCost();
+    if(price.wood>stormStockLimit("wood")||price.coal>stormStockLimit("coal")){
+      const p=buildPads.find(p=>p.type==="warehouse"&&!p.built);
+      return {title:"次の集落には倉庫が要る",sub:"倉庫で保管上限を拡張。防衛の枠と入れ替える。",target:p?{x:p.x,z:p.z,intent:"warehouse"}:null};
+    }
   }
     const reserve=nextRaid.kind==='fuel'?30:20;
     if(coal<reserve)return {title:'夜の補給用に石炭を残そう',sub:`石炭 ${coal|0} / ${reserve} ・ ${raid}`,target:nearbyResource('coal')};
@@ -4921,7 +6393,7 @@ function preparationAdvice() {
         if(coal<50)return {title:'竜との戦いに石炭を確保しよう',sub:`石炭 ${coal|0} / 50 ・ 戦闘中も炉へ補給`,target:nearbyResource('coal')};
         return {title:'竜の印を炉から離して誘導しよう',sub:'光る円の外へ / 燃料が減ったら炉へ補給',target:{x:5.5,z:0}};
       }
-const front=buildPads.filter(p=>p.type==='turret' && p.x*Math.cos(nextRaid.angle)+p.z*Math.sin(nextRaid.angle)>4);
+const front=buildPads.filter(p=>p.type==='turret' && padUnlocked(p) && p.x*Math.cos(nextRaid.angle)+p.z*Math.sin(nextRaid.angle)>4);
     const missingTower=front.find(p=>!p.built&&!p.constructing);
     if(day>=3 && missingTower && equipmentUsed()<equipmentCapacity){
       const target={x:missingTower.x+(missingTower.x<0?1.7:-1.7),z:missingTower.z};
@@ -4941,7 +6413,7 @@ const front=buildPads.filter(p=>p.type==='turret' && p.x*Math.cos(nextRaid.angle
     const cost=tower?getUpgradeCost(tower.s):null;
     if(tower && day>1 && wood>=cost.wood && coal>=cost.coal+reserve)
       return {title:`矢塔を強化するか、役割を交換`,sub:`木材${cost.wood}・石炭${cost.coal} / ${raid}`,target:{x:tower.x+(tower.x<0?1.7:-1.7),z:tower.z}};
-      const frontWalls=[...defenseState].filter(([k,s])=>{const [x,,z]=k.split(',').map(Number);return s.type==='wall'&&s.level<defenseUpgradeLimit()&&x*Math.cos(nextRaid.angle)+z*Math.sin(nextRaid.angle)>5.5;}).sort((a,b)=>a[1].level-b[1].level);
+      const frontWalls=[...defenseState].filter(([k,s])=>{const [x,,z]=k.split(',').map(Number);return !openBasinMode()&&s.type==='wall'&&s.level<defenseUpgradeLimit()&&x*Math.cos(nextRaid.angle)+z*Math.sin(nextRaid.angle)>5.5;}).sort((a,b)=>a[1].level-b[1].level);
     if(day>=3 && frontWalls.length){
       const [k,st]=frontWalls[0],[x,,z]=k.split(',').map(Number),c=getUpgradeCost(st),vertical=Math.abs(x)>=Math.abs(z),gate=isGateWall(x,z);
       const target={x:x+(vertical?(x<0?1.2:-1.2):(gate?1.6:0)),z:z+(vertical?(gate?1.8:0):(z<0?1.2:-1.2))};
@@ -4950,6 +6422,7 @@ const front=buildPads.filter(p=>p.type==='turret' && p.x*Math.cos(nextRaid.angle
     }
   return {title:'襲撃の側で迎え撃とう',sub:raid+' / 門で止め、矢塔で攻撃',target:null};
 }
+function offscreenOpening(x,y,r){return x<32||x>r.width-32||y<145||y>r.height-150;}
 function updateWaypoint() {
   const tracked = outposts.find(o => o.type === trackedOutpost);
   if (tracked && Math.hypot(tracked.x-pPos.x,tracked.z-pPos.z)<2.4) trackedOutpost=null;
@@ -4964,14 +6437,27 @@ function updateWaypoint() {
     );
   const sx = (v.x * 0.5 + 0.5) * rect.width,
     sy = (-v.y * 0.5 + 0.5) * rect.height;
+  if(coldVillageArt()&&openingVillageLoop()&&introStep!==1&&introStep<4){
+    const kind=introStep<2?'tree':introStep===2?'tower':'fire';
+    const targetY=sy+(kind==='tree'?-48:kind==='fire'?-29:-34);
+    const px=Math.max(34,Math.min(rect.width-34,sx));
+    const py=Math.max(102,Math.min(rect.height-193,targetY));
+    const outside=Math.abs(px-sx)>9||Math.abs(py-targetY)>9;
+    const bearing=Math.atan2(targetY-rect.height/2,sx-rect.width/2)*180/Math.PI+90;
+    const previous=el.dataset.lessonPin;
+    el.dataset.lessonPin=kind;el.dataset.boundary=String(outside);
+    if(previous!==kind)el.innerHTML='<svg aria-hidden="true"><use href="#fx-'+kind+'"/></svg><i></i>';
+    el.style.left=px+'px';el.style.top=py+'px';el.style.setProperty('--pin-angle',bearing+'deg');return;
+  }
+  delete el.dataset.lessonPin;delete el.dataset.boundary;
   const x = Math.max(28, Math.min(rect.width - 28, sx)),
     y = Math.max(135, Math.min(rect.height - 170, sy));
   el.style.left = x + "px";
-  el.style.top = y + "px";
+  el.style.top = (openingVillageLoop()&&introStep===1&&!offscreenOpening(sx,sy,rect)?y-22:y) + "px";
   const off=sx<32 || sx>rect.width-32 || sy<145 || sy>rect.height-150;
   const angle=Math.atan2(sy-rect.height/2,sx-rect.width/2);
   const arrows=['→','↘','↓','↙','←','↖','↑','↗'];
-  const label=introStep<2?'木を集める':introStep===2?'建てる':introStep===3?'拠点へ':phase==='night'?'補給':'準備';
+  const label=objectiveTarget.intent==='relay'?'灯標':objectiveTarget.intent==='warehouse'?'倉庫':objectiveTarget.intent==='intercept'?'迎撃':objectiveTarget.intent==='hearth'?'炉へ':objectiveTarget.intent==='northgate'?'北門':objectiveTarget.intent==='territory'?'開拓地':introStep<2?'木':introStep===2?'塔':introStep===3?'火':phase==='night'?(objectiveTarget.intent==='intercept'?'迎撃':'補給'):'準備';
   el.textContent=(off?arrows[(Math.round(angle/(Math.PI/4))+8)%8]:'↓')+' '+label;
   el.setAttribute('data-offscreen',String(off));
 }
@@ -5014,7 +6500,8 @@ function readSettings() {
 function applySettings() {
   if (musicGain) musicGain.gain.value = settings.ambience;
   if (masterGain) masterGain.gain.value = settings.sound;
-  if (ambientGain) ambientGain.gain.value = 0.015 * settings.ambience;
+  if(emberGain&&!settings.ambience){emberGain.gain.cancelScheduledValues(audioCtx.currentTime);emberGain.gain.value=0;}
+  if (ambientGain) ambientGain.gain.value = settings.ambience * frostAudioMix(phase==='night',fuel,baseMax>0?baseHP/baseMax:1).wind;
 }
 function haptic(ms) {
   if (settings.haptics && typeof navigator !== "undefined")
@@ -5036,6 +6523,7 @@ function snapshotRun() {
     depth: survivalEnabled&&villageDepth?villageClone(villageDepth):null,
     villageLayout: survivalEnabled?2:0,
     frontier:frontierLevel,
+    territory:openBasinMode()?[...basinClaims]:undefined,
     journey:journey?{...journey}:null,
     savedAt: Date.now(),
     stage: currentStage,
@@ -5117,7 +6605,7 @@ function snapshotRun() {
     enemies: enemies.map((e) => ({
       kind: e.kind,
       siegeT:e.siegeT||0,guardT:e.guardT||0,
-      maneuver:e.maneuver||null,maneuverT:e.maneuverT||0,cycles:e.cycles||0,diveFrom:e.diveFrom||null,legacyMotion:!!e.legacyMotion,slowUntil:e.slowUntil||0,
+      maneuver:e.maneuver||null,maneuverT:e.maneuverT||0,cycles:e.cycles||0,diveFrom:e.diveFrom||null,legacyMotion:!!e.legacyMotion,slowUntil:e.slowUntil||0,openingFlank:e.openingFlank===true?true:undefined,
       p: e.model.g.position.toArray(),
       hp: e.hp,
       max: e.max,
@@ -5179,14 +6667,15 @@ function validRun(s) {
   if(s.arrows?.some(a=>a.tactic!=null&&!TOWER_TACTICS[a.tactic]))return false;
   if(s.villageLayout!=null&&![0,2].includes(s.villageLayout))return false;
   if(s.journey!=null&&!validJourney(s.journey))return false;
+  if(s.territory!=null&&(!s.depth?.openBasin||!Array.isArray(s.territory)||s.territory.length>3||new Set(s.territory).size!==s.territory.length||!s.territory.every(id=>BASIN_DISTRICTS.some(d=>d.id===id))||s.territory.some(id=>id!=='north'&&!s.territory.includes('north'))))return false;
   if(s.frontier!=null&&(!Number.isInteger(s.frontier)||s.frontier<0||s.frontier>2))return false;
   if(s.arrows?.some(a=>a.kind!=null&&!['arrow','axe','bullet'].includes(a.kind)))return false;
   if(s.expedition!=null){const e=s.expedition;if(e.version!==1||typeof e.pilot!=='boolean'||!['untouched','invested','salvaged'].includes(e.facility)||typeof e.engineer!=='boolean'||!Number.isInteger(e.usedNight)||e.usedNight<0||e.usedNight>(s.survival?9999:7)||!Number.isInteger(e.paidDay)||e.paidDay<1||e.paidDay>nums.day||(e.work&&(!['invest','salvage','engineer'].includes(e.work.kind)||!finite(e.work.t,0,3))))return false;}
   if(s.defenses && !s.defenses.every(([,v])=>!v.investment||(finite(v.investment.wood,0,100000)&&finite(v.investment.coal,0,100000))))return false;
   if(s.sites && !s.sites.every(v=>!v.investment||(finite(v.investment.wood,0,100000)&&finite(v.investment.coal,0,100000))))return false;
   if(s.strategy!=null && (s.strategy.version!==1 || !Number.isInteger(s.strategy.capacity) || s.strategy.capacity<4 || s.strategy.capacity>8 || typeof s.strategy.legacy!=='boolean'))return false;
-  if(s.pads && (!Array.isArray(s.pads)||!s.pads.every((p,i)=>p&&(p.type==null||(i<10||i>=18?p.type==='wall':['turret','flame','warehouse'].includes(p.type))))))return false;
-  if(s.enemies && !s.enemies.every(e=>(e.maneuver==null||['circle','warn','dive','recover'].includes(e.maneuver)) && (e.maneuverT==null||finite(e.maneuverT,0,10000)) && (e.cycles==null||finite(e.cycles,0,10000)) && (!e.diveFrom||(finite(e.diveFrom.x,-40,40)&&finite(e.diveFrom.z,-40,40))) && (!['warn','dive','recover'].includes(e.maneuver)||!!e.aim) && (e.maneuver!=='dive'||!!e.diveFrom)))return false;
+  if(s.pads && (!Array.isArray(s.pads)||!s.pads.every((p,i)=>p&&(p.type==null||(i<10||i>=18&&i<36||i>=36&&(i-36)%5<3?p.type==='wall':['turret','flame','warehouse'].includes(p.type))))))return false;
+  if(s.enemies && !s.enemies.every(e=>(e.maneuver==null||['circle','warn','dive','recover'].includes(e.maneuver)) && (e.maneuverT==null||finite(e.maneuverT,0,10000)) && (e.cycles==null||finite(e.cycles,0,10000)) && (!e.diveFrom||(finite(e.diveFrom.x,s.depth?.openBasin?-BASIN_EDGE:-40,s.depth?.openBasin?BASIN_EDGE:40)&&finite(e.diveFrom.z,s.depth?.openBasin?-BASIN_EDGE:-40,s.depth?.openBasin?BASIN_EDGE:40))) && (!['warn','dive','recover'].includes(e.maneuver)||!!e.aim) && (e.maneuver!=='dive'||!!e.diveFrom)))return false;
   if (s.campPlan != null && !["none","supply","guard"].includes(s.campPlan)) return false;
   if (s.bossFlank != null) {
     const f=s.bossFlank;
@@ -5298,7 +6787,7 @@ function validRun(s) {
       ([k, b]) =>
         typeof k === "string" &&
         /^-?\d+,-?\d+,-?\d+$/.test(k) &&
-        k.split(",").every((n) => finite(+n, -40, 40)) &&
+        k.split(",").every((n) => finite(+n, s.depth?.openBasin?-BASIN_EDGE:-40, s.depth?.openBasin?BASIN_EDGE:40)) &&
         b &&
         types.includes(b.t) &&
         finite(b.hp, 0, 10000),
@@ -5307,7 +6796,7 @@ function validRun(s) {
     return false;
   if (
     !Array.isArray(s.defenses) ||
-    s.defenses.length > buildPadDefinitions().length ||
+    s.defenses.length > 36+BASIN_DISTRICTS.reduce((n,d)=>n+d.pads.length,0) ||
     !s.defenses.every(
       ([k, v]) =>
         s.blocks.some(([bk, b]) => bk === k && b.t === v.type) &&
@@ -5322,9 +6811,9 @@ function validRun(s) {
     return false;
   if (
     !Array.isArray(s.pads) ||
-    ![18,buildPadDefinitions().length].includes(s.pads.length) ||
+    ![18,36,...(s.depth?.openBasin?[36+BASIN_DISTRICTS.reduce((n,d)=>n+d.pads.length,0)]:[])].includes(s.pads.length) ||
     !Array.isArray(s.sites) ||
-    s.sites.length > buildPadDefinitions().length ||
+    s.sites.length > s.pads.length ||
     !s.sites.every(
       (v) =>
         Number.isInteger(v.index) &&
@@ -5378,7 +6867,7 @@ function validRun(s) {
           "breathClock",
           "breathFlash",
         ].every((k) => finite(e[k], -100, 10000)) &&
-        (!e.aim || (finite(e.aim.x, -40, 40) && finite(e.aim.z, -40, 40))),
+        (!e.aim || (finite(e.aim.x,s.depth?.openBasin?-BASIN_EDGE:-40,s.depth?.openBasin?BASIN_EDGE:40) && finite(e.aim.z,s.depth?.openBasin?-BASIN_EDGE:-40,s.depth?.openBasin?BASIN_EDGE:40))),
     )
   )
     return false;
@@ -5457,7 +6946,7 @@ function resumeRun(override = null) {
     // A valid run is sufficient to reopen its stage; campaign completion stays unchanged.
     const cleared = campaign.cleared;
     campaign.cleared = Math.max(cleared, s.stage - 1);
-    startGame(s.stage,s.journey||null);
+    startGame(s.stage,s.journey||null,true,s.depth);
     // World initialization uses new-run presentation; discard it before the restored frame paints.
     $("waveBanner").classList.remove("show");
     $("waveBanner").innerHTML="";
@@ -5501,6 +6990,7 @@ function resumeRun(override = null) {
       comboT,
     } = s.state);
     frontierLevel=s.frontier||0;
+    basinClaims=openBasinMode()&&s.territory?[...s.territory]:[];
     nextRaid = s.nextRaid;
     expedition=s.expedition?JSON.parse(JSON.stringify(s.expedition)):{version:1,pilot:false,facility:'untouched',engineer:false,usedNight:0,paidDay:day,work:null};
     for(const o of outposts){o.g.visible=!expedition.pilot||['sawmill','survivor'].includes(o.type);o.tag.userData.suppressed=!o.g.visible;if(expedition.pilot&&o.type==='sawmill'&&expedition.facility==='salvaged')o.g.scale.y=.3;}
@@ -5567,7 +7057,7 @@ function resumeRun(override = null) {
         breathClock: v.breathClock,
         breathFlash: v.breathFlash,
         maneuver:v.maneuver||'circle',maneuverT:v.maneuverT||0,cycles:v.cycles||0,diveFrom:v.diveFrom||null,
-        legacyMotion:!s.strategy||!!v.legacyMotion,slowUntil:v.slowUntil||0,
+        legacyMotion:!s.strategy||!!v.legacyMotion,slowUntil:v.slowUntil||0,openingFlank:v.openingFlank===true,
         aim: v.aim,
         targetOutpost: outposts[v.target] || null,
         exposedUntil: Number.isFinite(v.exposedUntil) ? v.exposedUntil : 0,
@@ -5588,10 +7078,11 @@ function resumeRun(override = null) {
     player.position.copy(pPos);
     player.rotation.y = s.rotation || 0;
     camLook.copy(pPos).add(new THREE.Vector3(0, 1, 0));
-    camera.position.copy(camLook).add(CAM_OFFSET);
+    camera.position.copy(camLook).addScaledVector(CAM_OFFSET,villageCameraScale());
     camera.lookAt(camLook);
     resetBaseVisual();
     refreshBaseVisual();
+    syncBasinWalls();
     updateCampVisual();
     rebuild();
     flushWorld();
@@ -5614,6 +7105,7 @@ function resumeRun(override = null) {
     updateJourney(0);
     updateIntroGuide();
     if (s.upgrades) showUpgrade(s.upgrades);
+    if(survivalEnabled&&!dailyRun)window.FrostRecovery?.setVillageActive(true);
     toast(!s.strategy?'続きから再開 · 設備と資材を引き継ぎました':'続きから再開しました');
     return true;
   } catch (error) {
@@ -5628,7 +7120,27 @@ function resumeRun(override = null) {
     restoring = false;
   }
 }
+function checkpointVillage() {
+  // Native owns the timer; never write into the browser preview or mid-restore.
+  if(!window.FrostRecovery||!survivalEnabled||dailyRun||!runActive||!running||paused||restoring||stageClear||baseHP<=0)return false;
+  return saveVillage(true);
+}
+function recoverInterruptedVillage() {
+  if(!window.FrostRecovery||!survivalEnabled||runActive)return false;
+  const saved=loadVillage();
+  if(!saved)return false; // Invalid/unreadable data stays on the protected title, untouched.
+  if(saved.status==='defeated'){
+    showVillageDefeat(); // A recorded loss cannot be mistaken for a restartable run.
+    return true;
+  }
+  if(!resumeRun(saved.live))return false;
+  pauseGame();
+  $("pauseCaption").textContent=`保存地点を復元 · 第${day}${phase==='night'?'夜':'日'} · 再開で続ける`;
+  $("resumeBtn").focus();
+  return true;
+}
 function pauseGame() {
+  $('pausePanel').dataset.learning=String(openingVillageLoop()&&introStep<4);
   cancelContext();
   $("gameViewport").classList.remove("choice-open");
   if(!$("expeditionPanel").hidden){expeditionChoice=null;$("expeditionPanel").hidden=true;paused=false;running=pauseWasRunning;}
@@ -5659,6 +7171,7 @@ function returnToTitle() {
   clearSiegeMarks();
   dawnScene=null; $("dawnPanel").hidden=true;
   saveRun();
+  if(survivalEnabled&&!dailyRun)window.FrostRecovery?.setVillageActive(false);
   paused = false;
   running = false;
   runActive = false;
@@ -5768,6 +7281,7 @@ function nightAssaultPlan(stage = currentStage, night = day, legacy = false, vil
 function assaultIndex(a = nightAssault) { return a?.version === 2 ? a.index : a?.mode === 'second' ? 1 : 0; }
 function assaultPlan(a = nightAssault) { return nightAssaultPlan(currentStage, day, a?.version !== 2); }
 function assaultForecast(index=assaultIndex()) {
+  const weather=stormChapter();if(weather)return day===4?(index===0?"北から先発":"南から本隊"):weather.direction+" · "+weather.label;
   if(villageDepthActive())return nextRaid.direction+'＋反対側 · '+villageThreatCaption();
   const raid=index===assaultIndex()?nextRaid:(chapterTwoFront(index)||nextRaid);
   const kinds = day < 3 ? (raid.kind==='wolf'?'狼中心':'狼・襲撃者')
@@ -5804,7 +7318,7 @@ function updateNightAssault(dt) {
     nightAssault.mode = 'break';
     nightAssault.remaining = plan.breakSeconds;
     // Existing edge/ground cues show the next front during the repair break.
-    const front=chapterTwoFront(index+1);
+    const front=stormNewFront(index+1)||chapterTwoFront(index+1);
     if(front){nextRaid=front;nightModifier=front.kind;}
     showWaveBanner(`第${index+1}群を撃退`, `${nextAssaultCaption()} / ${plan.breakSeconds}秒で補給・修理`);
     sfx('complete'); saveRun();
@@ -5836,29 +7350,34 @@ function update(dt, t) {
     updateResourceRespawn(dt);
     spawnRescueSurvivor();
     updateRescue();
+    updateStormLogistics();
     if (phaseT <= 0) {
       phase = "night";
       phaseT = 999;
+      if(coldVillageArt())nightK=Math.max(.67,nightK);
+      if(stormChapter()?.kind==="fuel"){fuel=Math.min(fuel,51);sfx("whiteout");}
       waveLeft = nightEnemyCount(day);
       beginNightAssault();
+      if(survivalEnabled)updateHUD();
       spawnT = 0;
       stagePackIndex = 0;
-      const nm = RAID_TYPES[nextRaid.kind];
-      sfx(!survivalEnabled && day === 7 ? "boss" : "wave");
-      showWaveBanner(
-        !survivalEnabled && day === 7 ? "☠️ FINAL NIGHT" : "🌙 NIGHT " + day,
-        !survivalEnabled && day === 7 ? "巨大ボス襲来" : nightAssault ? `${nightAssaultPlan().groups.join('＋')}体 · ${assaultForecast()}${nightAssaultPlan().groups.length>1?' / 群間'+nightAssaultPlan().breakSeconds+'秒整備':''}` : nm[0] + " / " + nm[1],
+      const nm = RAID_TYPES[nextRaid.kind], firstWatch=openingVillageLoop();
+      sfx(firstWatch ? "firstAlarm" : !survivalEnabled && day === 7 ? "boss" : "wave");
+      if(firstWatch||!openBasinMode()||day>2)showWaveBanner(
+        !survivalEnabled && day === 7 ? "☠️ FINAL NIGHT" : firstWatch?"最初の夜":survivalEnabled?"第"+day+"夜 · 襲撃":"🌙 NIGHT " + day,
+        !survivalEnabled && day === 7 ? "巨大ボス襲来" : firstWatch?"オオカミが来た！ 村の火を守ろう":nightAssault ? `${nightAssaultPlan().groups.join('＋')}体 · ${assaultForecast()}${nightAssaultPlan().groups.length>1?' / 群間'+nightAssaultPlan().breakSeconds+'秒整備':''}` : nm[0] + " / " + nm[1],
       );
-      toast("🌙 第" + day + "夜 — 襲撃開始!");
+      if(!survivalEnabled)toast("🌙 第" + day + "夜 — 襲撃開始!");
     }
   } else {
     temp = -25 - (day - 1) * 4;
     fuel -=
       (0.9 + (villageRules?Math.min(day,12):day) * 0.12) *
-      fireDrainMul * (survivalEnabled?1-((villageDepth?.furnaceLevel||1)-1)*.1:1) *
+      fireDrainMul * (survivalEnabled&&villageDepth?.firstCraft==="hearth"?.82:1) * (survivalEnabled?1-((villageDepth?.furnaceLevel||1)-1)*.1:1) *
       (nightModifier === "fuel" ? 1.7 : 1) *
       dt;
     fuel=Math.max(0,fuel);
+    openingHearthGust();
     updateNightAssault(dt);
     updateBossFlank(dt);
     if (nightSpawnAllowance() > 0) {
@@ -6017,13 +7536,15 @@ function showUpgradeCards(savedPicks = null) {
       bossFlank = null;
       day++;
       settleVillageWork();
+      settleStormDawn();
       if(survivalEnabled){villageRules=true;journey=null;}
       phase = "day";
+      if(coldVillageArt())nightK=Math.min(nightK,.25);
       phaseT = 40;
       activeUpgradePicks = null;
       planRaid();
-      wood += 24 + Math.floor(warehouseBonus * 0.35);
-      coal += 10 + Math.floor(warehouseBonus * 0.12);
+      stormDeposit("wood",24 + Math.floor(warehouseBonus * 0.35));
+      stormDeposit("coal",10 + Math.floor(warehouseBonus * 0.12));
       resourceRespawnT = 2.5;
       upgrading = false;
       updateCampVisual();
@@ -6034,8 +7555,7 @@ function showUpgradeCards(savedPicks = null) {
       if(!saveRun()&&survivalEnabled){resumeRun(beforeReward);return;}
       updateHUD();
       const advice = preparationAdvice();
-      showWaveBanner("☀️ DAY " + day, villageUnlockCaption()||advice.title);
-      toast(advice.sub);
+      if(!stormChapter()&&!(ridgeAvailable()&&day<=9)){showWaveBanner("☀️ DAY " + day, villageUnlockCaption()||advice.title);toast(advice.sub);}
     },()=>upgrading&&!dawnScene&&!$("upgrade").classList.contains("hidden"));
     wrap.appendChild(b);
   });
@@ -6077,7 +7597,8 @@ function gameOver(froze) {
   $("gameover").classList.remove("hidden");
 }
 
-function startGame(stage = currentStage, journeyRun=null) {
+function startGame(stage = currentStage, journeyRun=null, resumeExisting=false, savedDepth=null) {
+  resetConditionHud();
     dawnScene = null; campPlan = "none"; trackedOutpost = null; outpostNotice = null;
     $("dawnPanel").hidden=true;
   nightAssault = null;
@@ -6106,6 +7627,7 @@ function startGame(stage = currentStage, journeyRun=null) {
   resetConstruction();
   resetStrategy();
   villageDepth=survivalEnabled?newVillageDepth(7):null;
+  if(villageDepth&&coldVillageArt()&&(!resumeExisting||savedDepth?.openBasin===true)&&!journey&&!dailyRun)villageDepth.openBasin=true;
   resetBaseVisual();
   comboT = 0;
   shootCD = 0;
@@ -6113,7 +7635,7 @@ function startGame(stage = currentStage, journeyRun=null) {
   shake = 0;
   waveLeft = 0;
   spawnT = 0;
-  lastSfx = {};
+  lastSfx = {};openingWolfBeat="";
   temp = -10;
   wood = journey?120:90;
   coal = journey?60:36;
@@ -6130,7 +7652,7 @@ function startGame(stage = currentStage, journeyRun=null) {
   moveSpeed = 6;
   playerDmg = 16;
   turretDmg = 10;
-  fireDrainMul = 1;frontierLevel=0;
+  fireDrainMul = 1;frontierLevel=0;resetBasinDistricts();
   combo = 0;
   $("combo").hidden = true;
   kills = 0;
@@ -6141,7 +7663,7 @@ function startGame(stage = currentStage, journeyRun=null) {
   warehouseBonus = 0;
   rescued = 0;
   rescueSpawnedForDay = 0;
-  gameElapsed = 0;
+  gameElapsed = 0;stormBreach=null;
   $("gameover").classList.remove("victoryResult");
   stageClear = false;
   nightModifier = "normal";
@@ -6166,7 +7688,7 @@ function startGame(stage = currentStage, journeyRun=null) {
   yaw = 0;
   camLook.set(0, 1, 4);
   clearCampExtras();
-  buildTerrain();
+  buildTerrain();refreshBasinDressing();
   buildPlayer();
   addBuildPads();
   initOutposts();
@@ -6176,15 +7698,22 @@ function startGame(stage = currentStage, journeyRun=null) {
   ensureWorkers();
   initExperience();
   running = true;
+  // Teach gathering and a real defense in daylight before first contact.
+  firstVolleyImpactAt=openingGustAt=openingStokedAt=openingFirstClearAt=basinWatchUntil=-Infinity;
+  if(!resumeExisting&&survivalEnabled&&!journey&&!dailyRun&&coldVillageArt()&&introStep===0){
+    villageDepth.openingLoop=true;
+    nextRaid={kind:"wolf",angle:Math.PI*.75,direction:"南西"};
+  }
   ["hud", "phaseBar"].forEach((id) => $(id).classList.remove("hidden"));
   $("combo").style.opacity = 0;
   updateHUD();
   updateObjective();
-  camera.position.copy(camLook).add(CAM_OFFSET);
+  if(introStep===1){updateJourney(0);camLook.copy(cameraFocusPoint());}
+  camera.position.copy(camLook).addScaledVector(CAM_OFFSET,villageCameraScale());
   camera.lookAt(camLook);
   if(journey&&!routeAudit().ok)return rejectJourneyTerrain();
   showWaveBanner(survivalEnabled?"1日目 · 村のはじまり":journey?"遠征 "+journey.index:"STAGE " + currentStage, survivalEnabled?"集めて、建てて、この灯を守る":stageConfig().name);
-  toast(
+  if(introStep!==1)toast(
     journey?journeyObjective():currentStage === 1 ? "モミの木へ歩いてみよう" : "襲撃の方向を見て備えよう",
   );
   updateJourney(0);
@@ -6223,24 +7752,52 @@ function showUpgrade(savedPicks = null) {
   $("hud").classList.add("hidden");
   $("combo").hidden=true; $("actionPanel").hidden=true; $("journey").hidden=true;
   $("waveBanner").classList.remove("show"); $("toast").style.opacity=0;
-  $("dawnPanel").hidden=false; $("dawnNight").textContent=`第${day}夜 防衛成功`;
-  $("dawnTitle").textContent="灯のもとへ、おかえり。";
-  $("dawnDetail").textContent=`守った設備 ${defenseState.size} / 炉の耐久 ${Math.ceil(baseHP/baseMax*100)}%`;
-  dawnScene={t:0,from:camera.position.clone(),look:camLook.clone(),night:nightK,revealed:false};
+  const first=openingVillageLoop(),dawn=$("dawnPanel");
+  if(first)letDawnBreathe();
+  dawn.hidden=false;dawn.dataset.first=String(first);dawn.dataset.beat=first&&settings.motion?"quiet":"clear";
+  $("dawnStats").hidden=!survivalEnabled;
+  $("dawnKillsLabel").textContent=first?"倒した敵":"倒した敵・合計";
+  $("dawnKills").textContent=kills+"体";
+  $("dawnBuildings").textContent=defenseState.size+"棟";
+  $("dawnHealth").textContent=Math.ceil(baseHP/baseMax*100)+"%";
+  $("dawnSkip").textContent=survivalEnabled?"村を強くする ›":"強化を選ぶ ›";
+  $("dawnNight").textContent=`第${day}夜 防衛成功`;
+  $("dawnTitle").textContent=first?"最初の夜を守りきった！":"灯のもとへ、おかえり。";
+  $("dawnDetail").textContent=first?"次は、北に壁を広げよう。":`守った設備 ${defenseState.size} / 炉の耐久 ${Math.ceil(baseHP/baseMax*100)}%`;
+  const relay=clearStormRelay();
+  if(relay==="open")$("dawnNight").textContent="第3夜 · 峠を守った";
+  else if(relay==="ruined")$("dawnNight").textContent="第3夜 · 村の炉は守った";
+  $("dawnSkip").disabled=!!((relay||first)&&settings.motion);
+  dawnScene={t:0,from:camera.position.clone(),look:camLook.clone(),night:nightK,revealed:false,relay,first};
   saveRun();
 }
 function updateDawnScene(dt) {
   const s=dawnScene;if(!s)return;s.t+=dt;
-  const q=Math.min(1,Math.max(0,s.t-.35)/(settings.motion?1.45:.45));
-  if(s.t>=.35&&!s.revealed){
+  if(s.t>=1.3)$("dawnSkip").disabled=false;
+  const hold=s.first&&settings.motion?.58:settings.motion?.35:0;
+  const q=Math.min(1,Math.max(0,s.t-hold)/(settings.motion?1.45:.28));
+  if(s.t>=hold&&!s.revealed){
     s.revealed=true; const old=settlementObjs.length; updateCampVisual(day+1);
-    s.newHomes=settlementObjs.slice(old); sfx("defended");
+    s.newHomes=settlementObjs.slice(old);
+    $("dawnPanel").dataset.beat="clear";sfx(s.first?"dawnFirst":"defended");
+    if(s.first&&settings.motion){haptic(34);for(let i=0;i<3;i++)burst(-1.6+i*1.5,1.6,.65,0xffd994,7);}
     $("dawnTitle").textContent=settlementObjs.length>old?"守った夜が、暮らしになる。":"この集落で、次の朝を。";
-    $("dawnDetail").textContent=settlementObjs.length>old?`住居が ${old} → ${settlementObjs.length}棟へ。次の夜に備えよう`:`${defenseState.size}の設備と灯を守った。強化を選び、傷んだ設備を整えよう`;
+    if(s.relay==="open"){ $("dawnTitle").textContent="峠に、朝が来た。"; $("dawnDetail").textContent="通路が開いた。石炭が毎朝届く。"; }
+    else if(s.relay==="ruined"){$("dawnTitle").textContent="炉は守れた。峠には灯が戻らない。";$("dawnDetail").textContent="雪に閉ざされた道は、そのまま。";}
+    else if(s.first){$("dawnTitle").textContent="最初の夜を守りきった！";$("dawnDetail").textContent="次は、北に壁を広げよう。";}
+    else $("dawnDetail").textContent=settlementObjs.length>old?`住居が ${old} → ${settlementObjs.length}棟へ。次の夜に備えよう`:`${defenseState.size}の設備と灯を守った。強化を選び、傷んだ設備を整えよう`;
   }
   if(villageDepthActive()&&villageDepth.job)$("dawnDetail").textContent=['工房','見張り小屋','備蓄小屋'][villageDepth.job.track]+'の増築を守った · 次の朝に完成';
   nightK=s.night*(1-q);sun.intensity=1.3-nightK*1.02;hemi.intensity=1.1-nightK*.72;
   if(settings.motion){camera.position.lerpVectors(s.from,baseLevel>=3?new THREE.Vector3(20,29,33):new THREE.Vector3(12,20,23),q*q*(3-2*q));camera.lookAt(s.look.x*(1-q),0,s.look.z*(1-q));for(const g of s.newHomes||[])g.scale.setScalar((baseLevel>=4?1.28:1.12)*(.2+.8*q));}
+  if(s.relay){
+   const a=settings.motion?1-(1-q)**3:1;
+   const focal=new THREE.Vector3(STORM_RELAY.x+1.0,1.25,STORM_RELAY.z);
+   camera.position.lerpVectors(s.from,focal.clone().add(new THREE.Vector3(7.8,9.4,9.7)),a);
+   camera.lookAt(s.look.clone().lerp(focal,a));
+   updateStormLandmarks(clock.elapsedTime);
+  }
+  if(coldVillageArt())paintStorm(dt,clock.elapsedTime,q);
   updateParticles(dt);
   // The player opens the choices; no automatic swap under an approaching finger.
 }
@@ -6248,7 +7805,7 @@ function finishDawnScene(){
   if(!dawnScene)return;
   cancelAudioCues();
   for(const g of dawnScene.newHomes||[])g.scale.setScalar(baseLevel>=4?1.28:1.12);
-  dawnScene=null;$("dawnPanel").hidden=true;showUpgradeCards(activeUpgradePicks);
+  dawnScene=null;$("dawnSkip").disabled=false;$("dawnPanel").hidden=true;showUpgradeCards(activeUpgradePicks);
 }
 function postThreat(o){return enemies.filter(e=>e.targetOutpost===o&&e.hp>0).length;}
 function postYield(o){return {sawmill:"木材 +6",coalmine:"石炭 +4",ironmine:"鉄 +2",survivor:"住民が加わる",research:"塔と射撃を強化"}[o.type];}
@@ -6329,10 +7886,10 @@ function equipmentQuote(p,type){
 }
 function equipmentActions(inspectAll=false){
  if((!inspectAll&&phase!=='day')||introStep<2)return [];
- return buildPads.filter(p=>p.type!=='wall'&&(introStep!==2||p.index===12)&&(inspectAll||distanceToDefense(p.type,p.x,p.z)<=1.4)).map(p=>{
+ return buildPads.filter(p=>p.type!=='wall'&&(!p.district||padUnlocked(p))&&(introStep!==2||p.index===12)&&(inspectAll||distanceToDefense(p.type,p.x,p.z)<=1.4)).map(p=>{
  const st=defenseState.get(key(p.x,1,p.z)),type=contextChoice?.index===p.index&&contextChoice.type||st?.type||p.type;
  const c=st?(st.level>=MAX_DEF_LV?{}:getUpgradeCost(st)):getBuildCost({...p,type,cost:EQUIPMENT[type].wood});
- return {id:'equipment:'+p.index,title:st?(TOWER_TACTICS[st.specialization]?.name||typeName(st.type))+' Lv.'+st.level+(st.level>=MAX_DEF_LV?'（最大）':' → '+(st.level+1)):typeName(type)+'を建てる',manual:true,available:phase==='day'&&!p.constructing&&(st?st.level<defenseUpgradeLimit():equipmentUsed()<equipmentCapacity&&baseLevel>=requiredBaseLevel(type)),cost:c,effect:st?'全回復・性能アップ':EQUIPMENT[type].role,x:p.x,z:p.z,tag:p.tag,previewType:type,previewLevel:st?Math.min(MAX_DEF_LV,st.level+1):1,button:st?'強化する':'建てる',apply:()=>{if(phase!=='day')return false;if(st)return upgradeDefense({x:p.x,y:1,z:p.z,state:st});return transactEquipment(p,type);},distance:distanceToDefense(p.type,p.x,p.z)};
+ return {id:'equipment:'+p.index,title:st?(TOWER_TACTICS[st.specialization]?.name||typeName(st.type))+' Lv.'+st.level+(st.level>=MAX_DEF_LV?'（最大）':' → '+(st.level+1)):typeName(type)+'を建てる',manual:true,available:phase==='day'&&!p.constructing&&(st?st.level<defenseUpgradeLimit():equipmentUsed()<equipmentCapacity&&baseLevel>=requiredBaseLevel(type)),cost:c,effect:st?(st.type==='warehouse'?'修理・解凍の範囲拡大 / 回復':st.type==='flame'?'炎の範囲と同時攻撃数アップ':'連射・射程アップ')+' / 全回復':EQUIPMENT[type].role,x:p.x,z:p.z,tag:p.tag,previewType:type,previewLevel:st?Math.min(MAX_DEF_LV,st.level+1):1,button:st?'強化する':'建てる',apply:()=>{if(phase!=='day')return false;if(st)return upgradeDefense({x:p.x,y:1,z:p.z,state:st});return transactEquipment(p,type);},distance:distanceToDefense(p.type,p.x,p.z)};
  });
 }
 function openEquipment(p){
@@ -6389,7 +7946,7 @@ function updateSupport(dt){
     st.supportT=(st.supportT||0)-dt;if(st.supportT>0)continue;st.supportT=2;
     const [x,,z]=k.split(',').map(Number);let heal=8+st.level*5,helped=false;
     if(villageDepthActive()){if(villageDepth.parts<=0)continue;heal=Math.min(heal,villageDepth.parts);}
-    for(const [other,v] of defenseState){const [ox,,oz]=other.split(',').map(Number);if(Math.hypot(x-ox,z-oz)>9)continue;
+    for(const [other,v] of defenseState){const [ox,,oz]=other.split(',').map(Number);if(Math.hypot(x-ox,z-oz)>9+(openBasinMode()?st.level-1:0)*1.1)continue;
       if(v.hp<v.maxHp||v.frost>0){const used=Math.min(heal,v.maxHp-v.hp);v.hp=Math.min(v.maxHp,v.hp+heal);if(villageDepthActive()){villageDepth.parts=Math.max(0,villageDepth.parts-used);heal=Math.min(heal,villageDepth.parts);}v.frost=Math.max(0,(v.frost||0)-3);const b=blocks.get(other);if(b)b.hp=v.hp;helped=true;}}
     if(Math.hypot(x,z)<=11&&baseHP<baseMax){const used=Math.min(heal,baseMax-baseHP);baseHP=Math.min(baseMax,baseHP+heal);if(villageDepthActive())villageDepth.parts=Math.max(0,villageDepth.parts-used);helped=true;}
     if(helped){spawnPickupTrail(x,1.5,z,0xffcf78,2,new THREE.Vector3(0,1,0),1.4);burst(x,1.7,z,0xffcf78,3);}
@@ -6490,8 +8047,9 @@ function threatGroups(){
  for(const e of enemies){if(e.hp<=0)continue;const pos=e.model.g.position,angle=Math.atan2(pos.z-pPos.z,pos.x-pPos.x),sector=Math.round(angle/(Math.PI/4));
    let g=groups.get(sector);const distance=Math.hypot(pos.x,pos.z);
    if(!g){g={x:pos.x,z:pos.z,kind:e.kind,n:0,distance,forecast:false};groups.set(sector,g);}
-   g.n++;if(distance<g.distance||e.kind==='boss'){g.x=pos.x;g.z=pos.z;g.kind=e.kind;g.distance=distance;}}
- return [...groups.values()].sort((a,b)=>a.distance-b.distance).slice(0,4);
+   g.n++;if(distance<g.distance||e.kind==='boss'){g.x=pos.x;g.z=pos.z;g.kind=e.kind;g.distance=distance;}
+   if(e.kind==='thrower'&&['windup','flight'].includes(e.siegeStage)){g.siegeStage=e.siegeStage;g.siegeX=pos.x;g.siegeZ=pos.z;}}
+ return [...groups.values()].sort((a,b)=>Number(!!b.siegeStage)-Number(!!a.siegeStage)||a.distance-b.distance).slice(0,4).map(g=>g.siegeStage?{...g,x:g.siegeX,z:g.siegeZ,kind:"thrower"}:g);
 }
 function updateEdgeCues(){
  updateTacticsForecast();
@@ -6505,10 +8063,12 @@ function updateEdgeCues(){
    const cx=rect.width/2,cy=(top+bottom)/2;let dx=sx-cx,dy=sy-cy;if(p.z>1){dx=-dx;dy=-dy;}
    const q=Math.min((cx-30)/Math.max(.001,Math.abs(dx)),((bottom-top)/2)/Math.max(.001,Math.abs(dy)));
    el.hidden=false;el.style.left=Math.max(30,Math.min(rect.width-30,cx+dx*q))+'px';el.style.top=Math.max(top,Math.min(bottom,cy+dy*q))+'px';
-   el.className='threatCue'+(g.forecast?' forecast':'')+(g.distance<12?' close':'');
+   el.className='threatCue'+(g.forecast?' forecast':'')+(g.distance<12?' close':'')+(g.siegeStage?' siegeActive':'');
    el.innerHTML=`<i style="transform:rotate(${Math.atan2(dy,dx)}rad)"></i>${threatGlyph(g.kind)}${g.n>1?'<b>'+g.n+'</b>':''}`;
+   if(g.siegeStage){el.style.borderColor="#ffbf78";el.style.background="#603d3a";el.style.boxShadow="0 0 0 3px #ffb87866,0 2px 8px #06131db3";el.title=g.siegeStage==="flight"?"投石が飛来":"投石の構え";}
+   else{el.style.borderColor="";el.style.background="";el.style.boxShadow="";el.title="";}
    el.style.setProperty('--approach',String(Math.max(.15,Math.min(1,1-g.distance/30))));
-   el.setAttribute('aria-label',(g.forecast?'次の襲撃 ':'接近中 ')+(g.kind==='boss'?'霜翼竜':g.kind==='wolf'?'狼':g.kind==='breaker'?'破城兵':g.kind==='furnace'?'炉':'襲撃隊')+(g.n>1?' '+g.n+'体':''));
+   el.setAttribute('aria-label',el.title||(g.forecast?'次の襲撃 ':'接近中 ')+(g.kind==='boss'?'霜翼竜':g.kind==='wolf'?'狼':g.kind==='breaker'?'破城兵':g.kind==='furnace'?'炉':'襲撃隊')+(g.n>1?' '+g.n+'体':''));
  }
  place('furnaceDirection',{x:fireGroup.position.x,z:fireGroup.position.z,kind:'furnace',distance:30,n:0});
  const groups=threatGroups();
@@ -6518,6 +8078,7 @@ function updateEdgeCues(){
  groups.forEach((g,i)=>place(ids[i],g));
  if(bossFlank?.wait>=0&&groups.length<3){const a=nextRaid.angle+Math.PI;place(ids[groups.length],{x:Math.cos(a)*30,z:Math.sin(a)*30,kind:'breaker',n:2,distance:24,forecast:true});}
 }
+
 
 
 // ---- expedition ----
@@ -6568,7 +8129,7 @@ function updateExpedition(dt){
  for(const o of outposts){const active=o.type==='sawmill'||o.type==='survivor'||o.type==='ironmine'||(journey&&o.type==='coalmine');o.g.visible=active;o.tag.userData.suppressed=!active;}
  if(day>expedition.paidDay){
   // Payment only for mornings actually reached; never extrapolate offline time.
-  if(expedition.facility==='invested'){wood+=36;worldPop('製材所の納品 · 木材36',new THREE.Vector3(0,2,0),'#ffda88');sfx('wood');}
+  if(expedition.facility==='invested'){const n=stormDeposit("wood",36);if(n)worldPop('製材所の納品 · 木材'+n,new THREE.Vector3(0,2,0),'#ffda88');sfx('wood');}
   expedition.paidDay=day;
  }
  const w=expedition.work;if(!w||phase!=='day')return;const o=expeditionSite(w.kind);
@@ -6601,6 +8162,53 @@ function expeditionActions(){
 function updateExpeditionCard(){$('outpostCard').hidden=true;}
 
 
+// ---- field-atlas ----
+// Diagram uses actual in-world positions; it does not move the player.
+function fieldAtlasStopsTime() {
+  return routeMenuOpen && running && !paused && phase === "day" && introStep >= 4 && day >= 2 && expedition.pilot && openBasinMode();
+}
+function fieldAtlasEscape(s){
+  return String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function fieldAtlasSnapshot(){
+  const district=typeof territoryMapSnapshot==="function"?territoryMapSnapshot():[];
+  const area=Number(villageTravelLimit())||31;
+  return {span:area, day, base:baseLevel, player:{x:pPos.x,z:pPos.z},
+    raid:nextRaid?{angle:nextRaid.angle,direction:nextRaid.direction,kind:nextRaid.kind}:null,
+    districts:district.filter(d=>Number.isFinite(d.x)&&Number.isFinite(d.z)),
+    posts:outposts.filter(o=>["sawmill","survivor","ironmine"].includes(o.type)&&o.g?.visible!==false).map(o=>({x:o.x,z:o.z,type:o.type,claimed:!!o.captured}))};
+}
+function fieldAtlasSVG(model){
+  const cx=132,cz=93,scale=72/Math.max(27,model.span),clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+  const point=(x,z)=>[clamp(cx+x*scale,24,240),clamp(cz+z*scale,19,166)];
+  const mark=(x,z,kind,label)=>{ const [X,Y]=point(x,z); const name=fieldAtlasEscape(label);return '<g class="atlasPin '+kind+'" transform="translate('+X.toFixed(1)+' '+Y.toFixed(1)+')"><title>'+name+'</title><circle r="8"/><circle r="3.2"/></g>'; };
+  const route=model.districts.map(d=>{const [x,z]=point(d.x,d.z);return '<path class="atlasPath '+(d.claimed?'held':'')+'" d="M132 93 L'+x.toFixed(1)+' '+z.toFixed(1)+'"/>';}).join("");
+  const terrain=model.districts.map(d=>{const [x,z]=point(d.x,d.z);return '<rect class="atlasSector '+(d.claimed?'held':d.available?'available':'')+'" x="'+(x-18).toFixed(1)+'" y="'+(z-13).toFixed(1)+'" width="36" height="26" rx="6"/>';}).join("");
+  const raid=Number.isFinite(model.raid?.angle)?(()=>{const a=model.raid.angle, x=Math.cos(a),z=Math.sin(a), [x1,z1]=point(x*model.span,z*model.span),[x2,z2]=point(x*model.span*.50,z*model.span*.50);return '<path class="atlasRaid" marker-end="url(#atlasArrow)" d="M'+x1+' '+z1+'L'+x2+' '+z2+'"/>';})():"";
+  return '<svg class="atlasDiagram" viewBox="0 0 264 185" role="img" aria-label="現在地と拠点、領地、次の攻撃方向を北を上に表示">'+
+  '<defs><pattern id="atlasGrid" width="17" height="17" patternUnits="userSpaceOnUse"><path d="M17 0 H0 V17"/></pattern><marker id="atlasArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8L2 4Z" fill="#ff967b"/></marker></defs>'+
+  '<rect class="atlasSnow" x="0" y="0" width="264" height="185" rx="13"/><rect fill="url(#atlasGrid)" x="0" y="0" width="264" height="185" rx="13"/>'+
+  '<path class="atlasRidge" d="M0 125L37 103l15 13 16-10 15 10-21 23-29 2L0 156ZM207 45l23-22 34 11v37l-24-5-21 4Z"/>'+
+  '<circle class="atlasCore" cx="132" cy="93" r="'+(8*scale).toFixed(1)+'"/>'+route+terrain+
+  model.posts.map(o=>mark(o.x,o.z,"post",({sawmill:"製材所",survivor:"技師",ironmine:"鉄鉱山"})[o.type])).join("")+
+  model.districts.map(d=>mark(d.x,d.z,d.claimed?"held":d.available?"open":"locked",d.name)).join("")+raid+
+  mark(0,0,"camp","拠点")+mark(model.player.x,model.player.z,"you","現在地")+
+  '<g class="atlasNorth"><path d="M18 39V25m-4 4 4-4 4 4"/><text x="18" y="19">北</text></g></svg>';
+}
+function renderFieldAtlas(menu){
+  const m=fieldAtlasSnapshot();
+  menu.classList.add("fieldAtlasMenu");
+  const info=document.createElement("section");info.className="fieldAtlas";info.setAttribute("aria-label","雪原の作戦地図");
+  const kind={wolf:"狼の群れ",siege:"破城兵",armored:"盾兵",normal:"襲撃隊",fuel:"吹雪と襲撃",bossOmen:"前哨戦",boss:"氷の竜"};
+  const header='<header class="atlasHead"><div><small>作戦地図 · '+m.day+'日目</small><h2>雪原を見渡す</h2></div><span class="atlasFrozen">時間停止中</span></header>'+
+    (m.raid?'<p class="atlasWarning"><b>今夜 · '+fieldAtlasEscape(m.raid.direction)+'</b><span>'+fieldAtlasEscape(kind[m.raid.kind]||"敵の接近")+'</span></p>':"");
+  const districts=m.districts.length?'<ul class="atlasDistricts">'+m.districts.map(d=>'<li><b>'+fieldAtlasEscape(d.name)+'</b><span data-state="'+(d.claimed?'held':d.available?'open':'locked')+'">'+(d.claimed?'確保済み':d.available?'進出できる':'未解放')+'</span><small>'+fieldAtlasEscape((d.reason?d.reason+' · ':'')+(!d.claimed&&d.costText?'必要 '+d.costText+' ／ ':'')+'確保で '+d.detail)+'</small></li>').join("")+"</ul>":"";
+  info.innerHTML=header+fieldAtlasSVG(m)+'<div class="atlasLegend"><span><i></i>現在地</span><span><i></i>拠点 Lv.'+m.base+'</span><span><i></i>敵の進路</span></div>'+districts+'<p class="atlasAside">遠征先を選ぶ</p>';
+  menu.appendChild(info);
+}
+
+
+
 // ---- context-actions ----
 // A press owns an immutable quote. Movement, target changes and lifecycle changes invalidate it.
 let routeMenuOpen=false,contextInspectId=null;
@@ -6621,12 +8229,22 @@ function contextQuote(a=actionFocus){
   return JSON.stringify([a.id,a.cost,a.available!==false,a.previewType,a.previewLevel,st?.type,st?.level,st?.specialization,p?.built,p?.constructing,baseLevel,phase,day,expedition.route,expedition.usedNight,contextRevision]);
 }
 function quickActionCandidates(){
- const actions=actionCandidates(true);for(const p of buildPads)if(p.type==='wall'&&p.constructing)actions.push({id:'build:'+p.index,manual:true,x:p.x,z:p.z,title:typeName(p.type,p.x,p.z)+' · 建築中',cost:{},available:false,apply:()=>false});if(survivalEnabled&&introStep>=3){const lv=villageDepth.furnaceLevel||1,c=furnaceUpgradeCost();actions.push({id:"furnace",manual:true,effect:lv>=3?"夜の燃料消費を初期値の80%に維持":"夜の燃料消費を初期値の"+(100-lv*10)+"%へ",x:fireGroup.position.x,z:fireGroup.position.z,title:"炉の断熱 Lv."+lv+(lv<3?" → "+(lv+1):"（最大）"),cost:c,available:phase==="day"&&lv<3&&day>=(lv===1?3:7)&&canAfford(c),apply:upgradeFurnace});}return actions;
+ const actions=actionCandidates(true);
+ if(basinNorthWatch()&&phase==="day"){
+  const guarded=!!buildPads[2]?.built;
+  actions.push({id:"north:plan",title:guarded?"北門の先を見張る":"北側の見取り",button:guarded?"見張る":"北を見る",cost:{},x:0,z:-6,available:true,manual:true,apply:()=>{basinWatchUntil=gameElapsed+2.6;impactPulse(0,-6,0xf0a377,2.1);return true;}});
+ }
+ for(const p of buildPads)if(p.type==='wall'&&p.constructing)actions.push({id:'build:'+p.index,manual:true,x:p.x,z:p.z,title:typeName(p.type,p.x,p.z)+' · 建築中',cost:{},available:false,apply:()=>false});if(survivalEnabled&&introStep>=3){const lv=villageDepth.furnaceLevel||1,c=furnaceUpgradeCost();actions.push({id:"furnace",manual:true,effect:lv>=3?"夜の燃料消費を初期値の80%に維持":"夜の燃料消費を初期値の"+(100-lv*10)+"%へ・斧の間合い拡大",x:fireGroup.position.x,z:fireGroup.position.z,title:"炉の断熱 Lv."+lv+(lv<3?" → "+(lv+1):"（最大）"),cost:c,available:phase==="day"&&lv<3&&day>=(lv===1?3:7)&&canAfford(c),apply:upgradeFurnace});}return actions;
 }
 function contextCurrent(){const id=contextInspectId||quickTargetId;return id?quickActionCandidates().find(a=>a.id===id)||null:null;}
 function quickCandidates(){
-  return quickActionCandidates().filter(a=>a.id!=='repair'&&facilityInReach(a)).sort((a,b)=>{
+  return quickActionCandidates().filter(a=>!(basinNorthWatch()&&phase==="day"&&a.id==="fuel"&&fuel>80)&&(a.id!=='repair'||(coldVillageArt()&&inNightRespite()&&baseHP<baseMax))&&facilityInReach(a)&&(!survivalEnabled||introStep<4||phase==='day'||(a.id==='fuel'&&fuel<=80)||(a.id==='repair'&&coldVillageArt()&&inNightRespite())||a.id.startsWith('engineer:')||(a.id.startsWith('wallrepair:')&&inNightRespite())||a.id==='ridge:heat')).sort((a,b)=>{
     const distance=a=>['fuel','base','furnace'].includes(a.id)?Math.hypot(pPos.x-actionVisualPoint(a).x,pPos.z-actionVisualPoint(a).z):a.distance??Math.hypot(pPos.x-a.x,pPos.z-a.z);
+    if(basinNorthWatch()&&phase==="day"){
+      const atGate=Math.hypot(pPos.x,pPos.z+6)<3.45;
+      const priority=a=>atGate&&a.id==="build:2"&&a.available!==false&&canAfford(a.cost)?-2:a.id==="north:plan"&&(!atGate||buildPads[2]?.built)?-1:0;
+      if(priority(a)!==priority(b))return priority(a)-priority(b);
+    }
     return distance(a)-distance(b)||a.id.localeCompare(b.id);
   });
 }
@@ -6636,6 +8254,7 @@ function selectQuickFacility(id){
 }
 function quickUnavailableReason(a){
   if(!a)return '';
+  if(a.id==='north:plan')return facilityInReach(a)?'':'村の近くで確認できます';
   const index=Number(a.id.split(':')[1]),p=a.id.startsWith('equipment:')||a.id.startsWith('build:')?buildPads[index]:null;
   const st=defenseState.get(key(a.x,1,a.z));
   if(a.id==='furnace'){const lv=villageDepth.furnaceLevel||1;if(lv>=3)return '最大Lv.3';if(day<(lv===1?3:7))return 'Day'+(lv===1?3:7)+'で解放';}
@@ -6643,10 +8262,10 @@ function quickUnavailableReason(a){
   if(!facilityInReach(a))return '近づくと実行できます';
   if(contextChoice?.mode==='info'&&st?.type==='turret')return '特化は詳細の選択ボタンから';
   if(contextChoice?.mode==='exchange')return '交換する種類を選択';
-  if(phase!=='day'&&!['fuel','repair'].includes(a.id)&&!a.id.startsWith('engineer:'))return '昼に建築・強化できます';
+  if(phase!=='day'&&!['fuel','repair','ridge:heat'].includes(a.id)&&!a.id.startsWith('engineer:'))return '昼に建築・強化できます';
   if(a.id==='base'&&baseLevel>=5||st?.level>=MAX_DEF_LV)return '最大Lv.5';
   if(st&&st.level>=defenseUpgradeLimit())return '拠点Lv.'+(st.level+1)+'が必要';
-  if(p&&!padUnlocked(p))return '拠点Lv.'+(p.z<0?3:4)+'で解放';
+  if(p&&!padUnlocked(p))return '拠点Lv.'+requiredPadLevel(p)+'で解放';
   if(p&&!st&&baseLevel<requiredBaseLevel(a.previewType||p.type))return '拠点Lv.'+requiredBaseLevel(a.previewType||p.type)+'で解放';
   if(p?.type!=='wall'&&p&&!st&&equipmentUsed()>=equipmentCapacity)return '建設枠 '+equipmentUsed()+'/'+equipmentCapacity+' · 既存設備で交換';
   if(a.id==='fuel'&&fuel>80)return '燃料は十分です';
@@ -6656,21 +8275,27 @@ function quickUnavailableReason(a){
 }
 function updateQuickControls(){
   const moving=joyId!==null||movementRequested();
+  const guideBuild=openingVillageLoop()&&introStep===2;
+  if(openingVillageLoop()&&introStep===3){quickTargetId=null;$('quickDock').hidden=true;return;}
+  if(guideBuild&&!["build:12","equipment:12"].includes(quickTargetId))quickTargetId=null;
+  if(firstWatchFraming()&&!contextInspectId){quickTargetId=null;$('quickDock').hidden=true;return;}
   if(moving){quickTargetId=null;$('quickDock').hidden=true;return;}
-  const candidates=quickCandidates();
-  if(contextInspectId)quickTargetId=contextInspectId;
+  const candidates=quickCandidates().filter(a=>!guideBuild||['build:12','equipment:12'].includes(a.id));
+  if(contextInspectId&&!guideBuild)quickTargetId=contextInspectId;
+  else if(!contextArmed&&basinNorthWatch()&&phase==="day"&&buildPads[2]?.built&&baseLevel<2&&(quickTargetId==="build:2"||quickTargetId==="upgrade:"+key(0,1,-6)))quickTargetId="north:plan";
+  else if(survivalEnabled&&introStep>=4&&phase==='night'&&!candidates.some(a=>a.id===quickTargetId))quickTargetId=null;
   if(!contextCurrent()&&!contextArmed){const built=quickTargetId?.startsWith('build:')?buildPads[Number(quickTargetId.split(':')[1])]:null;quickTargetId=built?.built?'upgrade:'+key(built.x,1,built.z):candidates[0]?.id||null;}
   const a=contextCurrent(),dock=$('quickDock');
   dock.hidden=!running||paused||introStep<2||!a||routeMenuOpen;
   if(dock.hidden)return;
   const reason=quickUnavailableReason(a),p=a.id.startsWith('equipment:')||a.id.startsWith('build:')?buildPads[Number(a.id.split(':')[1])]:null,st=p&&defenseState.get(key(p.x,1,p.z));
   const constructing=!!p?.constructing;
-  $('quickTitle').textContent=constructing?typeName(p.type,p.x,p.z)+' · 建築中':a.id==='fuel'?'炉 · 燃料補給':a.id==='base'?'拠点 Lv.'+baseLevel+(baseLevel<5?' → '+(baseLevel+1):'（最大）'):a.title;
-  $('quickCost').textContent=(constructing?'支払い済み':materialReadout(a.cost).replace(/（あと[^）]*）/g,'').replaceAll('　',' · '));
+  $('quickTitle').textContent=constructing?typeName(p.type,p.x,p.z)+' · 建築中':a.id==='fuel'?(openingHearthThin()?'炉の火を戻す':'炉 · 燃料補給'):a.id==='repair'?'防衛合間 · 村を修理':a.id==='base'?'拠点 Lv.'+baseLevel+(baseLevel<5?' → '+(baseLevel+1):'（最大）'):a.title;
+  $('quickCost').textContent=a.id==='north:plan'?(buildPads[2]?.built?'破城兵が来る道を確認':'道と門を見渡す'):(constructing?'支払い済み':materialReadout(a.cost).replace(/（あと[^）]*）/g,'').replaceAll('　',' · '));
   $('quickReason').textContent=reason;$('quickReason').hidden=!reason;
-  const verb=constructing?'建築中':a.id==='fuel'?'補給':['base','furnace'].includes(a.id)||st||a.id.startsWith('upgrade:')?'強化':a.id.startsWith('equipment:')||a.id.startsWith('build:')?'建築':a.button||'確認';
-  $('quickVerb').textContent=verb;$('quickGlyph').textContent=constructing?'…':reason?'−':verb==='補給'?'炭':verb==='強化'?'↑':'＋';
-  $('quickAction').setAttribute('aria-label',a.title+' · '+(reason||verb));
+  const verb=constructing?'建築中':a.id==='repair'?'修理':a.id==='fuel'?'補給':['base','furnace'].includes(a.id)||st||a.id.startsWith('upgrade:')?'強化':a.id.startsWith('equipment:')||a.id.startsWith('build:')?'建築':a.button||'確認';
+  $('quickVerb').textContent=introStep===2&&p?.index===12&&!constructing?'たてる':verb;$('quickGlyph').textContent=constructing?'…':reason?'−':a.id==='north:plan'?'北':verb==='補給'?'炭':verb==='強化'?'↑':'＋';
+  $('quickAction').setAttribute('aria-label',a.title+' · '+(reason||$('quickVerb').textContent));
   $('quickAction').setAttribute('aria-disabled',String(!!reason));
   $('quickAction').dataset.blocked=String(!!reason);
   $('quickCycle').hidden=candidates.length<2;
@@ -6678,6 +8303,7 @@ function updateQuickControls(){
   const nextName=next?.id==='base'?'拠点':next?.id==='fuel'?'炉補給':next?.id==='furnace'?'炉断熱':next?.title?.replace(/を建てる| Lv\..*|をLv\..*/g,'')||'次';
   $('quickCycle').textContent=nextName+'へ '+candidates.length;
   $('quickCycle').setAttribute('aria-label','次は'+nextName+' · 近くに'+candidates.length+'対象');
+  $('quickMore').hidden=guideBuild||a.id==='north:plan';
   $('quickMore').textContent=p&&!st?'種類':st?.type==='turret'&&survivalEnabled?'特化':'詳細';
 }
 function bindQuickControls(){
@@ -6701,6 +8327,7 @@ function executeContext(quote){
   if(!running||paused||document.hidden||contextLost||joyId!==null||movementRequested()||Date.now()-contextLastCommit<350)return false;
   const a=contextCurrent();if(!a||contextQuote(a)!==quote||a.available===false||!canAfford(a.cost))return false;
   if(a.id.startsWith('village:service')){beginContextChoice('village');return true;}
+  if(a.id==='north:plan')return facilityInReach(a)&&a.apply();
   if(!facilityInReach(a)||!a.apply())return false;
   contextLastCommit=Date.now();cancelContext();quickTargetId=a.id;actionTime=0;defenseActionConsumed=true;
   haptic(20);saveRun();actionFocus=contextCurrent();updateContextUI();return true;
@@ -6801,11 +8428,11 @@ function updateContextRoutes(){
   for(const c of [...box.children])c.remove();
   box.setAttribute('data-open',String(routeMenuOpen));
   const names={iron:'鉄鉱山',invest:'製材所',salvage:'解体',engineer:'技師'};
-  const toggle=optionButton(box,'',false,()=>String(day)+phase+routeMenuOpen,()=>{routeMenuOpen=!routeMenuOpen;updateContextRoutes();});
+  const toggle=optionButton(box,'',false,()=>String(day)+phase+routeMenuOpen,()=>{resetInput();routeMenuOpen=!routeMenuOpen;updateContextRoutes();});
   toggle.className='routeToggle';toggle.setAttribute('aria-label',routeMenuOpen?'地図を閉じる':'行き先の地図を開く');toggle.setAttribute('aria-expanded',String(routeMenuOpen));
   toggle.innerHTML='<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"/><path d="m21 10-3 9-8 3 3-9Z"/></svg><span>'+(routeMenuOpen?'閉じる':names[expedition.route]||'地図')+'</span>';
   if(!routeMenuOpen)return;
-  const menu=document.createElement('div');menu.className='routeMenu';box.appendChild(menu);
+  const menu=document.createElement('div');menu.className='routeMenu';box.appendChild(menu);if(fieldAtlasStopsTime())renderFieldAtlas(menu);
   if(baseLevel>=3)optionButton(menu,'鉄鉱山',false,()=>String(day)+phase,()=>{cancelContext();expedition.route='iron';trackedOutpost='ironmine';saveRun();updateContextRoutes();});
   for(const kind of ['invest','salvage','engineer']){
     const disabled=!!expedition.work||(kind==='engineer'?expedition.engineer:expedition.facility!=='untouched');if(disabled)continue;
@@ -6908,6 +8535,42 @@ function makeCampCoreModel(level){
  for(const side of [-1,1]){const roof=add(1.58,.22,2.35,0x244d68,side*.68,2.35,0);roof.rotation.z=side*-.32;const snow=add(1.58,.09,2.4,0xdbe9ed,side*.68,2.5,0);snow.rotation.z=side*-.32;}
  const shield=new THREE.Shape();shield.moveTo(-.3,.3);shield.lineTo(.3,.3);shield.lineTo(.27,-.1);shield.lineTo(0,-.35);shield.lineTo(-.27,-.1);shield.closePath();
  const crest=new THREE.Mesh(new THREE.ExtrudeGeometry(shield,{depth:.08,bevelEnabled:false}),new THREE.MeshLambertMaterial({color:0xe7bc6f}));crest.position.set(-.3,1.58,1.02);g.add(crest);
+ if(openBasinMode()&&level>=2){
+  add(3.25,.30,2.65,0x6c828b,0,.64,0);
+  add(1.18,.36,.60,0x859ba1,.45,.43,1.26);
+  // First real upgrade must change silhouette, not simply add trim hidden under the snow roof.
+  if(level<=3){
+   add(1.40,.21,1.35,0x36586f,0,2.62,-.22);
+   add(1.10,.72,1.04,0x486f81,0,2.99,-.22);
+   add(.56,.40,.11,0xffcc79,0,3.04,.32);
+   add(.09,.44,.12,0x405569,0,3.04,.36);
+   for(const side of [-1,1]){
+    const metal=add(.88,.14,1.22,0x365b69,side*.32,3.41,-.22);metal.rotation.z=side*-.27;
+    const snow=add(.87,.08,1.24,0xc2d9de,side*.32,3.50,-.22);snow.rotation.z=side*-.27;
+   }
+  }
+  add(.12,.48,.14,0xe2a966,.91,1.47,1.01);add(.12,.48,.14,0xe2a966,-.02,1.47,1.01);
+  add(1.08,.14,.23,0x577a82,.45,2.08,1.03);
+
+  for(const side of [-1,1]){
+   add(.56,1.52,1.73,0x667a83,side*1.30,1.31,0);
+   add(.68,.13,1.86,0xb5c9ce,side*1.30,2.14,0);
+   add(.34,.38,.10,0xf7c478,side*1.30,1.6,.88);
+   if(level>=3){
+    add(.74,2.48,.84,0x5a7785,side*1.42,1.73,-.29);
+    add(.93,.22,1.04,0xd7e6e3,side*1.42,3.05,-.29);
+    add(.60,.39,.08,0xf7c478,side*1.42,2.61,.15);
+   }
+  }
+  if(level>=4){
+   add(1.8,1.38,1.62,0x395f74,0,3.18,-.28);add(2.10,.29,1.88,0x688a99,0,3.97,-.28);
+   add(2.18,.14,1.96,0xcfe1e2,0,4.12,-.28);add(.70,.42,.1,0xffc372,0,3.30,.56);
+  }
+  if(level>=5){
+   add(.92,.87,.85,0x385c6e,0,4.63,-.28);add(1.12,.19,1.06,0xb8cdd1,0,5.15,-.28);
+   add(.54,.42,.10,0xffc066,0,4.60,.18);
+  }
+ }
  if(level>=2)for(const x of [-1.1,1.1])add(.22,1.7,.25,0x35586a,x,1.6,.85);
  if(level>=3){add(.9,.55,.85,0x416c80,-.55,2.8,-.35);add(1.15,.16,1.05,0xc9e0e5,-.55,3.12,-.35);}
  if(level>=4){add(.12,1.55,.12,0x94aeb5,.8,3.13,-.55);add(.65,.42,.1,0xe7bd6a,1.07,3.66,-.55);}
@@ -6959,10 +8622,12 @@ function evolveDefenseModel(g,type,level){
 // ---- progression ----
 // Growth uses existing camp upgrades. No additional progression menu.
 let frontierLevel=0;
-function playerWeapon(){if(survivalEnabled)return {kind:'melee',count:1,range:2.8,interval:.62};return baseLevel<4?{kind:'axe',count:baseLevel,range:7.8,interval:.52}:{kind:'bullet',count:2,range:baseLevel===5?14:12,interval:.34};}
+function playerWeapon(){if(survivalEnabled)return {kind:'melee',count:1,range:axeReachForFurnace(villageDepth?.furnaceLevel||1),interval:.62};return baseLevel<4?{kind:'axe',count:baseLevel,range:7.8,interval:.52}:{kind:'bullet',count:2,range:baseLevel===5?14:12,interval:.34};}
 function weaponCaption(){if(survivalEnabled)return '近接斧・薙ぎ払い';return baseLevel<4?'斧 ×'+baseLevel:baseLevel===4?'二連装の銃':'長射程の二連装銃';}
-function coldAttackInterval(){return fuel<=0?1.25:1;}
-function padUnlocked(p){return p.index<18||baseLevel>=(p.z<0?3:4);}
+function warmedWatch(x,z){return survivalEnabled&&villageDepth?.firstCraft==="hearth"&&Math.hypot(x,z)<=15;}
+function coldAttackInterval(x=Infinity,z=Infinity){return (fuel<=0||openingHearthThin())&&!warmedWatch(x,z)?1.25:1;}
+function requiredPadLevel(p){if(p.district)return 1;if(p.index<18)return 1;if(openBasinMode()&&p.x===0&&Math.abs(p.z)===14)return 2;return p.z<0?3:4;}
+function padUnlocked(p){return !!p&&(!p.district||basinClaims.includes(p.district))&&baseLevel>=requiredPadLevel(p);}
 function padReady(p){return !!p&&!p.built&&!p.constructing&&padUnlocked(p)&&baseLevel>=requiredBaseLevel(p.type)&&canAfford(getBuildCost(p))&&(p.type==='wall'||equipmentUsed()<equipmentCapacity);}
 function actionReady(a){return !!a&&a.available!==false&&canAfford(a.cost)&&(!a.id.startsWith('build:')||padUnlocked(buildPads[Number(a.id.split(':')[1])])) ;}
 function blockedNearby(){return actionCandidates().find(a=>!actionReady(a))||null;}
@@ -6984,12 +8649,14 @@ function nearbyBuildEntry(){
 function updateQuietInspect(){$('siteInspect').hidden=true;}
 
 function objectiveReady(o){
+ if(o.intent==='territory')return !!territoryAdvice();
+ if(o.intent==="northgate"&&basinNorthWatch())return true;
  // Preparation destinations are approach points, not building centers.
  // Do not advertise a remote task while standing at an unavailable local action.
  const nearby=actionCandidates();
  if(nearby.length&&!nearby.some(actionReady))return false;
  const p=buildPads.filter(p=>Math.hypot(p.x-o.x,p.z-o.z)<2.5).sort((a,b)=>Math.hypot(a.x-o.x,a.z-o.z)-Math.hypot(b.x-o.x,b.z-o.z))[0];
- if(p){const st=defenseState.get(key(p.x,1,p.z));return st?phase==='day'&&st.level<Math.min(MAX_DEF_LV,baseLevel+1)&&canAfford(getUpgradeCost(st)):padReady(p);}
+ if(p){const st=defenseState.get(key(p.x,1,p.z));return st?(st.type==='wall'&&openBasinMode()?st.hp<st.maxHp&&wood>=8:phase==='day'&&st.level<defenseUpgradeLimit()&&canAfford(getUpgradeCost(st))):padReady(p);}
  const post=outposts.find(p=>Math.hypot(p.x-o.x,p.z-o.z)<.1);
  return !post||post.captured||baseLevel>=outpostInfo(post.type).need;
 }
@@ -7034,6 +8701,133 @@ function ensureFrontier(){
  }
 }
 
+/* Territory: explicit claim, then build a working outer line. Existing pads keep their saved indices. */
+const BASIN_EDGE = 43;
+const BASIN_DISTRICTS = [
+  {id:"north",name:"北の伐採区",x:1,z:-23,day:2,need:null,wood:24,coal:0,gift:[32,0],tint:0x6bbba0,detail:"木材32・前線設備枠＋1",pads:[[-5,-24,"wall",15],[0,-24,"wall",15],[5,-24,"wall",15],[-7,-22,"turret",40],[7,-22,"warehouse",30]],nodes:[[-7,-31],[-4,-35],[5,-33],[9,-31],[-8,-38]]},
+  {id:"east",name:"東の採炭区",x:24,z:-1,day:3,need:"north",wood:30,coal:6,gift:[0,20],tint:0x8ea9de,detail:"石炭20・前線設備枠＋1",pads:[[27,-9,"wall",15],[27,-3,"wall",15],[27,3,"wall",15],[24,-8,"flame",35],[25,6,"warehouse",30]],nodes:[[33,-9],[36,-5],[38,4],[35,8],[32,11]]},
+  {id:"south",name:"南の補給区",x:1,z:26,day:3,need:"north",wood:32,coal:4,gift:[12,12],tint:0xe4af70,detail:"木材12・石炭12・前線設備枠＋1",pads:[[-5,28,"wall",15],[0,28,"wall",15],[5,28,"wall",15],[-7,25,"warehouse",30],[7,24,"turret",40]],nodes:[[-8,32],[-4,37],[6,34],[9,38],[10,30]]},
+];
+let basinClaims = [], basinDistrictVisuals = [], basinOuterFloor = null;
+function territoryDistrictReady(d){
+ return day>=d.day&&(!d.need||basinClaims.includes(d.need));
+}
+function territoryMapSnapshot(){
+ if(!openBasinMode())return [];
+ return BASIN_DISTRICTS.map(d=>({id:d.id,name:d.name,x:d.x,z:d.z,claimed:basinClaims.includes(d.id),available:territoryDistrictReady(d),detail:d.detail,costText:costWords(d),reason:day<d.day?d.day+"日目から":d.need&&!basinClaims.includes(d.need)?"北の伐採区を開拓後":""}));
+}
+function territoryActions(inspectAll=false){
+ if(!openBasinMode()||introStep<4||(!inspectAll&&phase!=="day"))return [];
+ return BASIN_DISTRICTS.filter(d=>!basinClaims.includes(d.id)).flatMap(d=>{
+  const distance=Math.hypot(pPos.x-d.x,pPos.z-d.z);
+  if((!inspectAll&&!territoryDistrictReady(d))||(!inspectAll&&distance>2.05))return [];
+  const visual=basinDistrictVisuals.find(o=>o.d===d);
+  return [{id:"territory:"+d.id,title:d.name+"を開拓",effect:d.detail+" / 防壁・設備用地を開放",cost:{wood:d.wood,coal:d.coal},available:phase==="day"&&territoryDistrictReady(d),x:d.x,z:d.z,tag:visual?.tag,button:"ここを開拓",distance,apply:()=>claimBasinDistrict(d)}];
+ });
+}
+function territoryAdvice(){
+ if(!openBasinMode()||introStep<4||phase!=="day"||day<2||day>5)return null;
+ const d=BASIN_DISTRICTS.find(d=>!basinClaims.includes(d.id)&&territoryDistrictReady(d)&&canAfford(d));
+ if(!d)return null;
+ return {title:d.name+"を開拓",sub:"灯標まで進むと外周の防衛線を作れます",target:{x:d.x,z:d.z,intent:"territory"}};
+}
+function claimBasinDistrict(d){
+ if(!BASIN_DISTRICTS.includes(d)||!openBasinMode()||phase!=="day"||introStep<4||basinClaims.includes(d.id)||!territoryDistrictReady(d)||Math.hypot(pPos.x-d.x,pPos.z-d.z)>2.05||!canAfford(d))return false;
+ wood-=d.wood; coal-=d.coal;
+ basinClaims.push(d.id); equipmentCapacity=Math.min(8,equipmentCapacity+1);
+ for(let i=0;i<d.nodes.length;i++){const [x,z]=d.nodes[i];plantFrontierNode(d.id==="north"||d.id==="south"&&i%2===0?"wood":"coal",x,z);}
+ stormDeposit("wood",d.gift[0]);stormDeposit("coal",d.gift[1]);
+ rebuild();refreshBasinDistrictVisuals();updateHUD();
+ for(const p of buildPads)if(p.district===d.id)updatePadTag(p);
+ impactPulse(d.x,d.z,d.tint,4);burst(d.x,1.2,d.z,d.tint,14);sfx("capture");
+ showWaveBanner(d.name+"を開拓","防衛線を外へ · "+d.detail);
+ return true;
+}
+function resetBasinDistricts(){
+ basinClaims=[];
+ for(const o of basinDistrictVisuals)disposeObject(o.visual);
+ basinDistrictVisuals=[];
+ if(basinOuterFloor){disposeObject(basinOuterFloor);basinOuterFloor=null;}
+}
+function buildBasinOuterFloor(){
+ if(!openBasinMode()||basinOuterFloor)return;
+ // Single mesh rather than duplicating ~3,600 snow blocks in saves/render buffers.
+ const geo=new THREE.PlaneGeometry(BASIN_EDGE*2+1,BASIN_EDGE*2+1);
+ const mat=new THREE.MeshLambertMaterial({color:0x73869b});
+ basinOuterFloor=new THREE.Mesh(geo,mat);
+ basinOuterFloor.rotation.x=-Math.PI*.5;basinOuterFloor.position.y=.48;
+ basinOuterFloor.receiveShadow=true;scene.add(basinOuterFloor);
+ // Far ridges are set dressing behind the field boundary, never look like harvest objects.
+ const ridge=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1,0),new THREE.MeshLambertMaterial({color:0xa6b7c2}),40), o=new THREE.Object3D();
+ for(let i=0;i<40;i++){
+  const side=(i/10)|0,t=-42+(i%10)*9.2,a=43.5+((i*31)%8)*.41;
+  o.position.set(side===0?-a:side===1?a:t,-.4,side===2?-a:side===3?a:t);
+  o.rotation.set(.10*(i%4),i*2.33,.06*(i%3));o.scale.set(4+(i%5)*.6,2.6+(i*7%6)*.65,4.5+(i%3)*1.5);o.updateMatrix();ridge.setMatrixAt(i,o.matrix);
+  ridge.setColorAt(i,new THREE.Color([0x657f93,0x6d879b,0x7a8fa3,0x8799aa][i%4]));
+ }
+ ridge.instanceMatrix.needsUpdate=true;ridge.computeBoundingSphere();
+ ridge.rotation.x=Math.PI*.5;basinOuterFloor.add(ridge);
+}
+function refreshBasinDistrictVisuals(){
+ if(!openBasinMode())return;
+ if(!basinDistrictVisuals.length){
+  for(const d of BASIN_DISTRICTS){
+   const tag=makeGroundTag(d.name,"", "#e6ddbb",4.1,1.03);tag.position.set(d.x,2.3,d.z);
+   tag.userData.radius=2.1;
+   basinDistrictVisuals.push({d,tag,visual:null,show:null});
+  }
+ }
+ for(const o of basinDistrictVisuals){
+  const {d,tag}=o,claimed=basinClaims.includes(d.id),show=territoryDistrictReady(d)||claimed;
+  tag.userData.suppressed=!show;
+  setGroundTag(tag,d.name,claimed?"防衛用地を確保":"開拓 / "+costWords(d),claimed?"#a0f3cd":"#ffe2a5");
+  if(o.show===claimed&&o.visual){o.visual.visible=show;continue;}
+  if(o.visual)disposeObject(o.visual);
+  const g=new THREE.Group(); g.position.set(d.x,.5,d.z);
+  addVoxelDetails(g,[
+    [1.68,.18,1.58,0x516775,0,.12,0],[1.44,.16,1.4,0xb5ccc9,0,.30,0],
+    [.21,2.9,.25,0x54636c,0,1.65,0],[.64,.47,.59,claimed?d.tint:0xe5b878,0,2.72,0],
+    [.68,.1,.63,0xe3ede6,0,3.02,0],[.92,.61,.08,claimed?d.tint:0x8b7354,.55,2.06,.03]
+  ]);
+  if(claimed){
+   const isEast=d.id==="east";
+   const center=isEast?[3,0]:[0,d.id==="north"?-1:2];
+   addVoxelDetails(g,isEast?[[3,.053,18,0x718076,center[0],.031,0]]:[[18,.053,2.1,0x718076,0,.031,center[1]]]);
+   for(const side of [-1,1]){
+    const x=isEast?3:side*7.5,z=isEast?side*7.5:center[1];
+    addVoxelDetails(g,[[.48,.85,.47,0x456678,x,.45,z],[.38,.23,.37,d.tint,x,.96,z]]);
+   }
+   const flag=box(.96,.56,.08,d.tint);flag.position.set(.61,2.34,0);g.add(flag);
+  }
+  g.visible=show;scene.add(g);o.visual=g;o.show=claimed;
+ }
+ for(const p of buildPads)if(p.district){p.g.visible=padUnlocked(p)&&!p.built&&!p.constructing;p.tag.userData.suppressed=!padUnlocked(p);}
+}
+function syncBasinWalls(){
+ if(!openBasinMode())return;
+ for(const [k,st] of defenseState){
+  if(st.type!=="wall")continue;
+  const [x,y,z]=k.split(",").map(Number), lv=Math.max(st.level,baseLevel);
+  if(lv!==st.level){
+   const ratio=st.hp/st.maxHp;st.level=lv;st.maxHp=getDefenseMaxHp("wall",lv);st.hp=Math.max(1,Math.round(st.maxHp*ratio));
+   const b=blocks.get(k);if(b)b.hp=st.hp;
+  }
+  refreshDefenseVisual(x,y,z);
+ }
+}
+function territoryRaidRadius(ux,uz,original){
+ if(!openBasinMode())return original;
+ const id=uz<-.80?"north":ux>.80?"east":uz>.80?"south":null;
+ if(!id||!basinClaims.includes(id)||!buildPads.some(p=>p.district===id&&p.built))return original;
+ return Math.max(original,id==="north"?30:id==="east"?33:34);
+}
+function repairBasinWall(st,k){
+ if(!openBasinMode()||!canRepairCamp()||st.hp>=st.maxHp||wood<8)return false;
+ wood-=8;st.hp=Math.min(st.maxHp,st.hp+95);const b=blocks.get(k);if(b)b.hp=st.hp;
+ sfx("build");updateHUD();return true;
+}
+
+
 
 // ---- journeys ----
 // Repeatable post-campaign regions. Combat stats remain the campaign baseline.
@@ -7065,6 +8859,7 @@ function journeyActions(){
 }
 // Every road is kept free of resources on creation and regrowth. Road paint uses this same predicate.
 function travelLane(x,z){
+ if(openBasinMode()&&((Math.abs(x-1)<1.7&&Math.abs(z)>2.5)||(Math.abs(z+1.15)<1.5&&Math.abs(x)>4)||(Math.abs(Math.abs(x)-7)<1&&z>3&&z<14)))return true;
  if(survivalEnabled&&Math.abs(x)<1.9&&Math.abs(z)>2.5)return true;
  if(Math.abs(x)<1.65&&(Math.abs(z)<8.4||Math.abs(z)>11.6))return true;
  if(Math.abs(x-3)<1.65&&Math.abs(z)>7.2&&Math.abs(z)<12.8)return true;
@@ -7076,7 +8871,10 @@ function travelLane(x,z){
 }
 function villageCollision(x,z){
  if(regionCollision(x,z))return true;
- if(campCore&&Math.abs(x-1.1)<1.05+PLAYER_RADIUS&&Math.abs(z+1.2)<.75+PLAYER_RADIUS)return true;
+ if(campCore){
+  const cx=coldVillageArt()?campCore.position.x:1.1;
+  if(Math.abs(x-cx)<1.05+PLAYER_RADIUS&&Math.abs(z+1.2)<.75+PLAYER_RADIUS)return true;
+ }
  if(Math.hypot(x+3.5,z)<.9+PLAYER_RADIUS)return true;
  for(const g of settlementObjs){const r=g.scale.x; if(Math.abs(x-g.position.x)<.84*r+PLAYER_RADIUS&&Math.abs(z-g.position.z)<.74*r+PLAYER_RADIUS)return true;}
  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){const bx=Math.round(x)+dx,bz=Math.round(z)+dz,b=blockAt(bx,1,bz);if(b&&['wood','coal','iron'].includes(b.t)&&Math.hypot(x-bx,z-bz)<(b.t==='wood'?.25:.42)+PLAYER_RADIUS)return true;}
@@ -7088,7 +8886,7 @@ function rejectJourneyTerrain(){
  $('runtimeStatus').textContent='この土地の通路を確保できませんでした。本編を選び直せます。';
  return false;
 }
-function regionCollision(x,z){for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){const bx=Math.round(x)+dx,bz=Math.round(z)+dz;if(regionCells.has(bx+','+bz)&&Math.abs(x-bx)<.5+PLAYER_RADIUS&&Math.abs(z-bz)<.5+PLAYER_RADIUS)return true;}return false;}
+function regionCollision(x,z){if(stormPassBlocked(x,z))return true;for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){const bx=Math.round(x)+dx,bz=Math.round(z)+dz;if(regionCells.has(bx+','+bz)&&Math.abs(x-bx)<.5+PLAYER_RADIUS&&Math.abs(z-bz)<.5+PLAYER_RADIUS)return true;}return false;}
 function buildRegionTerrain(){
  if(regionTerrain)disposeObject(regionTerrain);regionTerrain=null;regionCells.clear();if(!journey)return;
  const c=journeyConfig();if(c.biome===0)return;
@@ -7154,9 +8952,12 @@ function loadVillage(){
   }catch{villageBlocked=true;}
   return null;
 }
-function saveVillage(){
+function saveVillage(validate=false){
   if(!runActive||restoring||stageClear||baseHP<=0||village?.status==='defeated')return false;
-  const s=snapshotRun(),next=village?villageClone(village):newVillageEnvelope(s);
+  const s=snapshotRun();
+  // A passive checkpoint may never replace an existing valid save with bad runtime data.
+  if(validate&&!validRun(s))return false;
+  const next=village?villageClone(village):newVillageEnvelope(s);
   next.live=s;
   if(s.state.phase==='night')next.records.bestNight=Math.max(next.records.bestNight,s.state.day);
   if(s.state.phase==='day'&&s.state.day>next.dawn.state.day){
@@ -7172,8 +8973,8 @@ function refreshVillageTitle(){
   const v=loadVillage(),s=v?.live;
   $('title').dataset.saved=s?'true':'false';titleSavePreview=s||null;
   $('continueBtn').hidden=!s;$('continueBtn').textContent=v?.status==='defeated'?'村の復帰を選ぶ':'村のつづきから';
-  $('resumeDetail').hidden=!s;$('resumeDetail').textContent=s?`${s.state.day}日目 · 集落Lv.${s.state.baseLevel} · 最高到達 第${v.records.bestNight}夜`:'';
-  $('startBtn').textContent=s?'別の村をはじめる':'村をはじめる';
+  $('resumeDetail').hidden=!s;$('resumeDetail').textContent=s?`${s.state.day}日目 · 集落Lv.${s.state.baseLevel}${v.records.bestNight>0?" · 越えた夜 "+v.records.bestNight:""}`:'';
+  $('startBtn').textContent=s?'別の村をはじめる':'火を守る';
   $('startBtn').disabled=villageBlocked;
   $('titleChapters').hidden=true;$('journeyStart').hidden=true;
   $('campaignNote').textContent=v?.checkpoint==='import'?'旧版の村を引き継ぎました。昼開始の記録がないため、最初の復帰先は引継ぎ時点です。次の朝から昼開始へ戻れます。':villageBlocked?'記録を保護するため開始を止めています。旧記録は削除していません。':'同じ村で、次の夜へ。進行はこの端末に自動保存。';
@@ -7190,6 +8991,7 @@ function startVillage(){
   const next=newVillageEnvelope(snapshotRun());
   if(old){next.stamina=staminaAt(old.stamina);next.records.bestNight=old.records.bestNight;next.records.bestStreak=old.records.bestStreak;next.archive=previous;}
   if(!writeVillage(next)){village=old;running=false;runActive=false;$('title').classList.remove('hidden');return false;}
+  window.FrostRecovery?.setVillageActive(true);
   $('newRunConfirm').hidden=true;return true;
 }
 function failVillage(){
@@ -7197,7 +8999,7 @@ function failVillage(){
   const next=villageClone(village);next.status='defeated';
   next.records.lastStreak=next.records.streak;next.records.streak=0;
   next.records.bestNight=Math.max(next.records.bestNight,day);
-  next.loss={day,kills,buildings:defenseState.size};
+  next.loss={day,kills,buildings:defenseState.size,reason:baseHP<=0?'breach':'unknown'};
   if(!writeVillage(next)){
     villageFailurePending=true;running=false;resetInput();$('gameover').classList.remove('hidden');$('goTitle').textContent='敗北の記録を保存できません';$('goSub').textContent='保存領域を確認してください';$('goStat').textContent='';$('resultInsight').textContent='再挑戦の消費はありません。画面を閉じず保存を再試行してください。';$('retryBtn').textContent='保存を再試行';return;
   }
@@ -7205,22 +9007,19 @@ function failVillage(){
 }
 function showVillageDefeat(){
   const v=loadVillage();if(!v)return;
-  const s=staminaAt(v.stamina),wait=Math.max(0,STAMINA_INTERVAL-(Date.now()-s.anchor));
   $('title').classList.add('hidden');$('gameover').classList.remove('hidden');
-  $('goTitle').textContent='灯を守れなかった。村は残っています。';
+  $('goTitle').textContent=v.loss?.reason==='breach'?'炉が破られた':'防衛に失敗';
   $('goSub').textContent=`第${v.loss?.day||v.live.state.day}夜で防衛終了`;
   $('goStat').textContent=`今回の連続防衛 ${v.records.lastStreak}夜 · 最高到達 第${v.records.bestNight}夜`;
-  $('resultInsight').textContent=v.checkpoint==='import'?'旧版には昼の記録がないため、最初の復帰は引き継いだ時点です。次の朝から昼開始へ戻れます。':`${v.dawn.state.day}日目の昼開始へ戻り、建物と資材をその時点からやり直せます。`;
-  $('resultSaveNote').textContent=`再挑戦スタミナ ${s.energy}/${STAMINA_CAP} · 通常の再開は消費なし`+(s.energy===0?` · 次の1回まで約${Math.ceil(wait/60000)}分`:'');
-  $('retryBtn').textContent=s.energy>0?(v.checkpoint==='import'?'引継ぎ時点へ · 1消費':'この日の昼へ · 1消費'):'回復状況を確認';
+  $('resultInsight').textContent=v.checkpoint==='import'?'旧版には昼の記録がないため、最初の復帰は引き継いだ時点です。次の朝から昼開始へ戻れます。':`${v.loss?.reason==='breach'?'柵と矢塔を襲撃方向に寄せ、炉の手前で迎え撃とう。':'襲撃方向を確認し、暗くなる前に炉を守ろう。'}`;
+  $('resultSaveNote').textContent=v.checkpoint==='import'?'村のデータは保持されます':`${v.dawn.state.day}日目の朝の建物と資材を復元`;
+  $('retryBtn').textContent=v.checkpoint==='import'?'引継ぎ時点から再挑戦':'この日の朝から再挑戦';
   $('resultHomeBtn').textContent='村を保存してタイトルへ';
 }
 function retryVillage(){
   if(villageFailurePending){failVillage();return false;}
   const v=loadVillage();if(!v||v.status!=='defeated')return false;
-  const next=villageClone(v);next.stamina=staminaAt(next.stamina);
-  if(next.stamina.energy===0){showVillageDefeat();return false;}
-  next.stamina.energy--;next.status='active';next.live=villageClone(next.dawn);
+  const next=villageClone(v);next.status='active';next.live=villageClone(next.dawn);
   if(!writeVillage(next))return false;
   if(!resumeRun(next.live)){
     // The committed state is already the restored checkpoint; a reload resumes without another charge.
@@ -7229,31 +9028,44 @@ function retryVillage(){
   return true;
 }
 function villageEnemyCount(n){return n===1?6:n===2?10:Math.min(48,10+(n-2)*4);}
+function axeReachForFurnace(level=1){return 2.8+Math.min(2,Math.max(0,level-1))*.35+(villageDepth?.firstCraft==="edge"?.42:0);}
 function sweepVillageAxe(target){
+  const reach=axeReachForFurnace(villageDepth?.furnaceLevel||1);
   const facing=Math.atan2(target.model.g.position.x-pPos.x,target.model.g.position.z-pPos.z);
   player.rotation.y=facing;shootPose=.2;harvestSwing=.24;sfx('axeSwing');
   let hits=0;
   for(const e of enemies){
     if(!enemyTargetable(e))continue;
     const dx=e.model.g.position.x-pPos.x,dz=e.model.g.position.z-pPos.z,d=Math.hypot(dx,dz);
-    if(d>2.8||d<.001||(dx*Math.sin(facing)+dz*Math.cos(facing))/d<.1)continue;
+    if(d>reach||d<.001||(dx*Math.sin(facing)+dz*Math.cos(facing))/d<.1)continue;
     damageEnemy(e,playerDmg*1.7,'melee');hits++;
+    if(e.openingFlank&&openingHearthThin()){
+      const q=e.model.g.position;impactPulse(q.x,q.z,0xb7e1f0,1.4);
+      e.openingParriedAt=gameElapsed;
+    }
+    if(coldVillageArt()&&introStep===1){const p=enemyAimPoint(e);burst(p.x,p.y,p.z,0xffbd70,6);spawnVoxelBreakup(p.x,p.y,p.z,0xffcb80,2);}
     const push=e.kind==='boss'?.12:e.kind==='breaker'?.4:.95;
     const x=e.model.g.position.x+dx/d*push,z=e.model.g.position.z+dz/d*push;
     if(!solidAt(x,z)&&Math.max(Math.abs(x),Math.abs(z))<R_INNER){e.model.g.position.x=x;e.model.g.position.z=z;}
   }
-  if(hits)sfx('axeHit');
+  stormSlash(facing,hits);
+  if(hits>=2){
+    sfx('axeCleave');
+    impactPulse(pPos.x+Math.sin(facing)*1.2,pPos.z+Math.cos(facing)*1.2,villageDepth?.firstCraft==="edge"?0xff982d:0xffc77c,villageDepth?.firstCraft==="edge"?2.25:1.45);
+    haptic(24);
+  }else if(hits)sfx('axeHit');
 }
 
 // Visual receipts are batched away from melee contact; resources are credited at death.
 let battleReward={wood:0,coal:0,wait:0};
 function resetBattleReward(){battleReward={wood:0,coal:0,wait:0};}
-function queueBattleReward(){battleReward.wood+=villageDepthActive()?1:4;battleReward.coal+=villageDepthActive()?0:2;}
+function queueBattleReward(w=stormKillIncome().wood,c=stormKillIncome().coal){battleReward.wood+=w;battleReward.coal+=c;}
 function updateBattleReward(dt){
  if(!battleReward.wood)return;
  battleReward.wait+=dt;
  if(battleReward.wait<1.5||harvestSwing>0||enemies.some(e=>e.hp>0&&e.model.g.position.distanceTo(pPos)<4.5))return;
- worldPop('木材 +'+battleReward.wood+(battleReward.coal?' · 石炭 +'+battleReward.coal:''),pPos.clone().add(new THREE.Vector3(0,4.6,0)),'#bbd9d0');
+ const text='木材 +'+battleReward.wood+(battleReward.coal?' · 石炭 +'+battleReward.coal:'');
+ if(coldVillageArt())toast(text);else worldPop(text,pPos.clone().add(new THREE.Vector3(0,4.6,0)),'#bbd9d0');
  resetBattleReward();
 }
 
@@ -7274,8 +9086,29 @@ function migrateVillageLayout(v){
  return next;
 }
 function evolveLowVillageDefense(g,type,level){
- // Growth reads through materials and braces, not stacked extra storeys.
+ // Keep the village foundations compact but make high-tier equipment read at a glance.
  const add=(w,h,d,c,x,y,z)=>{const m=box(w,h,d,c);m.position.set(x,y,z);g.add(m);};
+ if(openBasinMode()&&level>=2){
+  if(type==='wall'){
+   add(4,.32,.80,0x59747c,0,.31,0);
+   if(level>=3)for(const x of [-1.62,1.62]){add(.4,2.17,.65,0x698892,x,1.12,0);add(.53,.14,.74,0xcbd8d7,x,2.24,0);}
+  }else if(type==='turret'){
+   add(2.08,.28,1.98,0x64808a,0,.32,0);
+   if(level>=3){add(2.05,.24,1.80,0x3f657a,0,3.10,-.13);for(const x of [-.81,.81])add(.2,1.1,.23,0x76949d,x,2.69,-.73);add(1.86,.12,1.69,0xc0d7d9,0,3.29,-.15);}
+   if(level>=4){add(.17,1.43,.17,0x5f8993,.72,3.63,-.70);add(.76,.40,.08,0xe4aa63,.98,4.11,-.70);}
+   if(level>=5)for(const x of [-.9,.9])add(.45,.42,.38,0xffc277,x,3.39,.49);
+  }else if(type==='flame'){
+   add(1.9,.24,1.86,0x688289,0,.42,0);
+   for(const x of [-.72,.72]){add(.33,.75+.28*level,.39,0x8a7d6f,x,1.87,-.30);add(.34,.13,.37,0xf4ab5d,x,2.31+.14*level,-.29);}
+   if(level>=4)add(1.64,.33,.42,0xc4935f,0,1.29,.81);
+   if(level>=5)for(const x of [-.51,.51])add(.35,.20,.88,0xef9a53,x,1.41,1.09);
+  }else{
+   add(2.2,.22,1.68,0x507785,0,1.85,0);
+   if(level>=3){add(2.08,.67,1.5,0x597e7d,0,2.06,-.13);add(2.37,.19,1.73,0xc8ddd6,0,2.48,-.12);}
+   if(level>=4)for(const x of [-.73,.73])add(.42,.34,.12,0xffce80,x,2.12,.66);
+   if(level>=5){add(.13,.86,.14,0x728f96,.75,2.8,-.40);add(.57,.38,.10,0x77b5ad,.93,3.06,-.35);}
+  }
+ }
  if(type==='wall'){
   if(level>=2)add(3.8,.18,.54,0x69818a,0,.72,0);
   if(level>=3)for(const x of [-1.65,1.65])add(.4,.18,.62,0xdceae5,x,1.72,0);
@@ -7297,10 +9130,10 @@ function evolveLowVillageDefense(g,type,level){
 // ---- village-depth ----
 // Village rewards apply from day one. Advanced threats/services unlock separately.
 let villageDepth=null;
-function newVillageDepth(activateDay=7){return {version:1,rewardVersion:2,tacticsVersion:1,tacticsStartDay:7,furnaceLevel:1,activateDay,preparedDay:0,preparation:'none',parts:0,fuelDay:0,fuelUsed:0,graceUntil:0,levels:[0,0,0],completed:0,job:null,lastCompletedDay:0};}
+function newVillageDepth(activateDay=7){return {version:1,rewardVersion:2,tacticsVersion:1,tacticsStartDay:7,furnaceLevel:1,firstCraft:"none",activateDay,preparedDay:0,preparation:'none',parts:0,fuelDay:0,fuelUsed:0,graceUntil:0,levels:[0,0,0],completed:0,job:null,lastCompletedDay:0};}
 function validVillageDepth(v){
  const int=(x,max)=>Number.isInteger(x)&&x>=0&&x<=max;
- return v?.version===1&&(v.tacticsVersion==null||v.tacticsVersion===1)&&(v.tacticsStartDay==null||int(v.tacticsStartDay,10000))&&(v.furnaceLevel==null||(int(v.furnaceLevel,3)&&v.furnaceLevel>=1))&&(v.rewardVersion==null||v.rewardVersion===2)&&int(v.fuelDay??0,10000)&&int(v.fuelUsed??0,3)&&int(v.graceUntil??0,10000)&&int(v.activateDay,10000)&&int(v.preparedDay,9999)&&['none','range','pierce','repair'].includes(v.preparation)&&Number.isFinite(v.parts)&&v.parts>=0&&v.parts<=1000&&Array.isArray(v.levels)&&v.levels.length===3&&v.levels.every(x=>int(x,3))&&int(v.completed,9999)&&int(v.lastCompletedDay,9999)&&(v.job===null||(int(v.job.track,2)&&int(v.job.day,9999)));
+ return v?.version===1&&(v.openBasin==null||v.openBasin===true)&&(v.openingLoop==null||v.openingLoop===true)&&(v.openingTowerHit==null||v.openingTowerHit===true)&&(v.openingGust==null||v.openingGust===true)&&(v.ridge==null||(["signal","kiln"].includes(v.ridge.kind)&&int(v.ridge.usedDay,9999)))&&(v.relay==null||(["armed","ruined","open"].includes(v.relay.phase)&&int(v.relay.hp,96)&&int(v.relay.paidDay,9999)&&int(v.relay.buffer??0,24)&&(v.relay.hp===0)===(v.relay.phase==="ruined")))&&(v.firstCraft==null||["none","edge","hearth"].includes(v.firstCraft))&&(v.tacticsVersion==null||v.tacticsVersion===1)&&(v.tacticsStartDay==null||int(v.tacticsStartDay,10000))&&(v.furnaceLevel==null||(int(v.furnaceLevel,3)&&v.furnaceLevel>=1))&&(v.rewardVersion==null||v.rewardVersion===2)&&int(v.fuelDay??0,10000)&&int(v.fuelUsed??0,3)&&int(v.graceUntil??0,10000)&&int(v.activateDay,10000)&&int(v.preparedDay,9999)&&['none','range','pierce','repair'].includes(v.preparation)&&Number.isFinite(v.parts)&&v.parts>=0&&v.parts<=1000&&Array.isArray(v.levels)&&v.levels.length===3&&v.levels.every(x=>int(x,3))&&int(v.completed,9999)&&int(v.lastCompletedDay,9999)&&(v.job===null||(int(v.job.track,2)&&int(v.job.day,9999)));
 }
 function villageDepthActive(){return !!(survivalEnabled&&villageRules&&villageDepth&&day>=villageDepth.activateDay);}
 function villagePrepared(kind){return villageDepthActive()&&villageDepth.preparedDay===day&&villageDepth.preparation===kind;}
@@ -7345,7 +9178,7 @@ function villageServicePoint(track){const g=settlementObjs[track];return g?{x:g.
 function villageServiceNear(track){const p=villageServicePoint(track);return !!p&&Math.hypot(pPos.x-p.x,pPos.z-p.z)<1.55;}
 function villageDepthActions(inspectAll=false){
  if(!villageDepthActive()||(!inspectAll&&phase!=='day'))return [];
- return [0,1,2].filter(i=>inspectAll||villageServiceNear(i)).map(track=>{const p=villageServicePoint(track),lv=villageDepth.levels[track],busy=villageDepth.job?.track===track;
+ return [0,1,2].filter(i=>villageServicePoint(i)&&(inspectAll||villageServiceNear(i))).map(track=>{const p=villageServicePoint(track),lv=villageDepth.levels[track],busy=villageDepth.job?.track===track;
  return {id:'village:service'+track,title:['工房','見張り小屋','備蓄小屋'][track]+' · '+(busy?'増築中 · 夜を守る':lv===3?'増築完了':lv+'/3'),button:'設備を整える',cost:{},effect:['修理材で工房・倉庫の自動修理を支える','今夜の矢を選ぶ','迎撃資材の石炭を節約する'][track],...p,distance:Math.hypot(pPos.x-p.x,pPos.z-p.z),manual:true,apply:()=>false,tag:baseGroundTag};});
 }
 function renderVillageWorkOptions(box){
@@ -7377,29 +9210,43 @@ function villageRewards(pool){
  if(!survivalEnabled)return;
  const target=[...defenseState.values()].filter(st=>st.level<defenseUpgradeLimit()).sort((a,b)=>a.level-b.level)[0];
  const build=target?{icon:'fort',name:typeName(target.type)+'1基を改修',desc:'Lv.'+target.level+' → '+(target.level+1)+'・全回復',apply:()=>{target.level++;target.maxHp=getDefenseMaxHp(target.type,target.level);target.hp=target.maxHp;if(target.type==='warehouse')warehouseBonus+=25;}}:{icon:'repair',name:'修理材を備蓄',desc:'修理材 +120 · 工房・倉庫が使用',apply:()=>villageDepth.parts=Math.min(1000,villageDepth.parts+120)};
- pool.splice(0,3,
- {icon:'supply',name:'建築用の木材',desc:'木材 +35 · 建築か修繕へ',apply:()=>wood+=35},
- {icon:'supply',name:'迎撃用の資材',desc:baseLevel<3?'石炭 +20 · 炉と設備へ':'石炭 +12 / 鉄 +6 · 次の備えへ',apply:()=>{if(baseLevel<3)coal+=20;else{coal+=12;iron+=6;}}},build);
+ const expeditionChoice=day===1&&!(["edge","hearth"].includes(villageDepth.firstCraft))?
+  {icon:'attack',name:'火打ち斧を鍛える',desc:'間合いが広がり、刃が琥珀色に。敵を炉に近づけない',apply:()=>{villageDepth.firstCraft='edge';}}:
+  {icon:'supply',name:'建築用の木材',desc:'木材 +35 · 建築か修繕へ',apply:()=>wood+=35};
+ const reserve=day===1&&!(["edge","hearth"].includes(villageDepth.firstCraft))?
+  {icon:'fire',name:'炉を琥珀鉱で囲う',desc:'燃料 −18%。消火しても近い矢塔は減速しない',apply:()=>{villageDepth.firstCraft='hearth';}}:null;
+ pool.splice(0,3,expeditionChoice,
+ reserve||{icon:'supply',name:'迎撃用の資材',desc:baseLevel<3?'石炭 +20 · 炉と設備へ':'石炭 +12 / 鉄 +6 · 次の備えへ',apply:()=>{if(baseLevel<3)coal+=20;else{coal+=12;iron+=6;}}},build);
 }
 function updateVillageSiege(e,dt){
  if(!villageDepthActive()||e.kind!=='thrower')return false;
  const p=e.model.g.position;let target=null,distance=Infinity;
  for(const[k,s]of defenseState){if(s.type==='wall')continue;const[x,,z]=k.split(',').map(Number),d=Math.hypot(x-p.x,z-p.z);if(d<distance){target={k,x,z,s};distance=d;}}
  if(!target){target={x:0,z:0};distance=Math.hypot(p.x,p.z);}
- if(distance>22)return false;
+ // A crew entering from the fringe marches visibly before it can set up.
+ if(e.ingress&&Math.hypot(p.x-e.ingress.x,p.z-e.ingress.z)>=4.5)e.ingress=null;
+ if(distance>22||e.ingress){clearSiegeVisual(e);return false;}
+ if(coldVillageArt())e.stormAim={x:target.x,z:target.z};
  // Throwers hold beyond ordinary tower range. A visible windup can be interrupted by melee.
- e.siegeT=(e.siegeT||0)+dt;
+ e.siegeT=(e.siegeT||0)+dt;e.siegeStage=e.siegeT>=3.18?"flight":e.siegeT>=2?"windup":"setup";
  e.model.g.rotation.y=Math.atan2(target.x-p.x,target.z-p.z)-Math.PI/2;
  if(e.siegeT>=2&&!e.siegeMark){e.siegeMark=makeRing(1.4,0xff845d,.7);e.siegeMark.position.set(target.x,.65,target.z);scene.add(e.siegeMark);sfx('wave');}
  if(e.siegeMark)e.siegeMark.scale.setScalar(1+Math.sin(e.siegeT*7)*.1);
- if(e.siegeT>=4){e.siegeT=0;if(e.siegeMark){disposeObject(e.siegeMark);e.siegeMark=null;}
+ if(coldVillageArt()&&e.siegeT>=3.18){
+  if(!e.siegeStone){e.siegeStone=new THREE.Mesh(new THREE.BoxGeometry(.38,.38,.38),new THREE.MeshBasicMaterial({color:0xf3a17c}));scene.add(e.siegeStone);}
+  const q=Math.min(1,(e.siegeT-3.18)/.82);
+  e.siegeStone.position.set(p.x+(target.x-p.x)*q,1.55+Math.sin(Math.PI*q)*3.45-q*.8,p.z+(target.z-p.z)*q);
+  e.siegeStone.rotation.set(q*7,q*5,q*3);
+ }
+ if(e.siegeT>=4){e.siegeT=0;clearSiegeVisual(e);
   if(target.s){target.s.hp-=villageTacticsActive()?(day>=21?64:day>=14?48:32):32;target.s.frost=6;const b=blocks.get(target.k);if(b)b.hp=target.s.hp;if(target.s.hp<=0)removeBlock(target.x,1,target.z);}
   else baseHP-=24;
   impactPulse(target.x,target.z,0xff845d,2);sfx('axeHit');
  }
  e.bar.scale.x=Math.max(.01,e.hp/e.max);return true;
 }
-function clearSiegeMarks(){for(const e of enemies)if(e.siegeMark){disposeObject(e.siegeMark);e.siegeMark=null;}}
+function clearSiegeVisual(e){e.siegeStage=null;for(const k of ["siegeMark","siegeStone"]){if(e[k]){disposeObject(e[k]);e[k]=null;}}}
+function clearSiegeMarks(){for(const e of enemies)clearSiegeVisual(e);}
 
 function addVillageServiceDetails(){
  if(!villageDepth||day<villageDepth.activateDay)return;
@@ -7501,13 +9348,13 @@ function updateTacticsForecast(){
  el.innerHTML='<span>'+directions.join('・')+'</span>'+kinds.map(threatGlyph).join('')+'<small>'+ (day>=21?'四方突破':day>=14?'三方混成':'挟撃')+'</small>';
  el.setAttribute('aria-label','今夜 '+directions.join('と')+'から '+kinds.join(' '));
 }
-function facilityInReach(a){if(!a)return false;if(['fuel','furnace','base','repair'].includes(a.id))return Math.hypot(pPos.x,pPos.z)<=6.5;if(a.id.startsWith('village:'))return Math.hypot(pPos.x-a.x,pPos.z-a.z)<1.55;return (a.id.startsWith('equipment:')||a.id.startsWith('upgrade:')||a.id.startsWith('build:')?distanceToDefense(a.previewType||'wall',a.x,a.z):Math.hypot(pPos.x-a.x,pPos.z-a.z))<=3.2;}
+function facilityInReach(a){if(!a)return false;if(a.id.startsWith('territory:'))return Math.hypot(pPos.x-a.x,pPos.z-a.z)<=2.05;if(a.id.startsWith('wallrepair:'))return distanceToDefense('wall',a.x,a.z)<=1.6;if(a.id==="north:plan")return basinNorthWatch()&&phase==="day"&&Math.hypot(pPos.x,pPos.z)<13;if(['fuel','furnace','base','repair'].includes(a.id))return Math.hypot(pPos.x,pPos.z)<=6.5;if(a.id.startsWith('village:'))return Math.hypot(pPos.x-a.x,pPos.z-a.z)<1.55;return (a.id.startsWith('equipment:')||a.id.startsWith('upgrade:')||a.id.startsWith('build:')?distanceToDefense(a.previewType||'wall',a.x,a.z):Math.hypot(pPos.x-a.x,pPos.z-a.z))<=3.2;}
 function facilityDetails(a){
  if(contextChoice?.mode==='info'&&a.id.startsWith('equipment:')&&a.previewType==='turret'&&survivalEnabled)return '特化は1種類 · 共通の素材費\n所持 / 必要：\n'+materialReadout(tacticCost('sniper')).replaceAll('　','\n')+(!facilityInReach(a)?'\n近づくと変更できます':phase!=='day'?'\n昼に変更できます':'');
  const p=a.id.startsWith('equipment:')?buildPads[Number(a.id.split(':')[1])]:null,st=p&&defenseState.get(key(p.x,1,p.z));let reason='';
  if(!facilityInReach(a))reason='近づくと操作できます';
  else if(phase!=='day'&&!['fuel','repair'].includes(a.id))reason=a.id.startsWith('build:')||a.id.startsWith('equipment:')&&!st?'昼に建築できます':'昼に変更できます';
- else if(a.id.startsWith('build:')&&!padUnlocked(buildPads[Number(a.id.split(':')[1])]))reason='拠点Lv.'+(a.z<0?3:4)+'で解放';
+ else if(a.id.startsWith('build:')&&!padUnlocked(buildPads[Number(a.id.split(':')[1])]))reason='拠点Lv.'+requiredPadLevel(buildPads[Number(a.id.split(":")[1])])+'で解放';
  else if(st?.level>=MAX_DEF_LV||a.id==='base'&&baseLevel>=5)reason='最大強化';
  else if(st&&st.level>=defenseUpgradeLimit())reason='拠点Lv.'+(st.level+1)+'が必要';
  else if(p&&!st&&baseLevel<requiredBaseLevel(p.type))reason='拠点Lv.'+requiredBaseLevel(p.type)+'で解放';
@@ -7529,12 +9376,12 @@ function inspectFacility(id){const a=quickActionCandidates().find(a=>a.id===id);
 
 function renderFurnaceOptions(box){
  if(!survivalEnabled)return;const lv=villageDepth.furnaceLevel||1,unlock=lv===1?3:7,c=furnaceUpgradeCost();
- const label=lv>=3?'炉の断熱 Lv.3（最大）':'炉の断熱 Lv.'+(lv+1)+' · 燃料消費を初期値の'+(100-lv*10)+'%へ\n'+materialReadout(c)+(day<unlock?' · Day'+unlock+'で解放':'');
+ const label=lv>=3?'炉の断熱 Lv.3（最大）':'炉の断熱 Lv.'+(lv+1)+' · 燃料消費を初期値の'+(100-lv*10)+'%へ · 斧の間合い拡大\n'+materialReadout(c)+(day<unlock?' · Day'+unlock+'で解放':'');
  optionButton(box,label,lv>=3||day<unlock||phase!=='day'||!canAfford(c)||Math.hypot(pPos.x,pPos.z)>6.5,()=>contextQuote(),upgradeFurnace);
 }
 function renderCampRepair(box){if(!canRepairCamp())return;const c={wood:30,coal:5};optionButton(box,'拠点を修理 · 耐久 +180\n'+materialReadout(c),baseHP>=baseMax||!canAfford(c)||Math.hypot(pPos.x,pPos.z)>6.5,()=>contextQuote()+baseHP+wood+coal,()=>{if(!canRepairCamp()||baseHP>=baseMax||!canAfford(c)||Math.hypot(pPos.x,pPos.z)>6.5)return;wood-=30;coal-=5;baseHP=Math.min(baseMax,baseHP+180);saveRun();sfx('build');cancelContext();});}
 
-function updateFurnaceInsulationVisual(){if(!fireGroup)return;const lv=survivalEnabled?(villageDepth?.furnaceLevel||1):1;if(fireGroup.userData.insulationLevel===lv)return;const old=fireGroup.userData.insulation;if(old){fireGroup.remove(old);disposeObject(old);}const g=new THREE.Group();if(lv>1)for(const x of [-1.1,1.1])for(const z of [-.85,.85]){const m=box(.3,.65+(lv-2)*.3,.3,0x71969d);m.position.set(x,.5,z);g.add(m);}fireGroup.add(g);fireGroup.userData.insulation=g;fireGroup.userData.insulationLevel=lv;}
+function updateFurnaceInsulationVisual(){if(!fireGroup)return;const lv=survivalEnabled?(villageDepth?.furnaceLevel||1):1;const ember=survivalEnabled&&villageDepth?.firstCraft==="hearth",visualLevel=lv+(ember?10:0);if(fireGroup.userData.insulationLevel===visualLevel)return;const old=fireGroup.userData.insulation;if(old){fireGroup.remove(old);disposeObject(old);}const g=new THREE.Group();if(lv>1)for(const x of [-1.1,1.1])for(const z of [-.85,.85]){const m=box(.3,.65+(lv-2)*.3,.3,0x71969d);m.position.set(x,.5,z);g.add(m);}if(ember)for(const x of [-1.05,1.05])for(const z of [-.7,.7]){const stone=box(.48,.28,.48,0xffae53);stone.position.set(x,.24,z);g.add(stone);}fireGroup.add(g);fireGroup.userData.insulation=g;fireGroup.userData.insulationLevel=visualLevel;}
 
 function villageUnlockCaption(){return survivalEnabled?({7:'狙撃・散弾が解放 · 塔をタップ',14:'貫通が解放 · 三方向に備える',21:'阻止が解放 · 四方から接近'}[day]||''):'';}
 
@@ -7635,8 +9482,8 @@ function frame() {
   const onTitle=!$('title').classList.contains('hidden');
   $('gameViewport').dataset.screen=onTitle?'title':'play';
   if(onTitle){renderTitleCamp(t);return;}
-  if (running) update(dt, t);
-  if (running) updateParticles(dt);
+  if (running && !fieldAtlasStopsTime()) update(dt, t);
+  if (running && !fieldAtlasStopsTime()) updateParticles(dt);
   else if (victoryScene) updateVictoryScene(dt);
   else if (dawnScene && !paused) updateDawnScene(dt);
   flushWorld();
@@ -7645,6 +9492,7 @@ function frame() {
   if (uiTime >= 0.1) {
     uiTime = 0;
     updateHUD();
+    updateStormForecastCard();
     updateWorldLabels();
     updateCampLifeUI();updateVillageServiceMotion();
     layoutBottomMessages();

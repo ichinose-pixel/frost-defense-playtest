@@ -7,18 +7,42 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>こごえるな！ — 小さな村の防衛サバイバル</title>
-    <link rel="stylesheet" href="styles/game.css?v=47" />
+    <link rel="stylesheet" href="styles/game.css?v=b10-20261127" />
   </head>
   <body>
-    <div id="gameViewport" data-mode="village">
+    <div id="gameViewport" data-mode="village" data-art="storm">
       <div id="playTools" hidden>
         <span class="brandMark">こごえるな！</span
-        ><button id="pauseBtn" aria-label="一時停止と設定">Ⅱ</button>
+        ><button id="pauseBtn" aria-label="一時停止と設定"><svg aria-hidden="true" viewBox="0 0 32 32"><use href="#fx-pause"/></svg></button>
       </div>
-      <section id="introCard" hidden><span id="introNumber"></span><b id="introTitle"></b><p id="introHelp"></p></section>
+      <svg class="frostSymbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <symbol id="fx-fire" viewBox="0 0 32 32"><path fill="#f9d29a" d="M17 2c1 8 9 10 9 18a10 10 0 1 1-20-1c0-4 3-7 5-9-1 5 2 6 2 6 3-3 4-7 4-14"/><path fill="#dc7142" d="M17 14c0 5 4 6 4 9a5 5 0 0 1-10 0c0-2 2-4 3-5l1 3z"/></symbol>
+        <symbol id="fx-tree" viewBox="0 0 32 32"><path fill="#d49a61" d="M13 21h6v9h-6z"/><path fill="#6babaf" d="m16 2 9 12-4-1 8 12H3l8-12-4 1z"/><path fill="#d9f2f2" d="m16 2 9 12-9-3-9 3z"/><path fill="#39767e" d="M3 25h26l-4-6-9 4-9-4z"/></symbol>
+        <symbol id="fx-tower" viewBox="0 0 32 32"><path fill="#a06744" d="M7 29 11 14h10l4 15h-4l-3-9h-4l-3 9z"/><path fill="#edbe80" d="M6 11h20v6H6z"/><path fill="#dbeaed" d="m4 12 12-9 12 9z"/><path fill="#f6e1af" d="M4 13h24v2H4z"/></symbol>
+        <symbol id="fx-wolf" viewBox="0 0 32 32"><path fill="#f3d7c4" d="m3 3 8 6h10l8-6-2 14-5 7-6 5-6-5-5-7z"/><path fill="#a94c3e" d="m8 14 6 2-4 3zm16 0-6 2 4 3z"/><path fill="#452f35" d="m13 22 3 2 3-2z"/></symbol>
+        <symbol id="fx-sun" viewBox="0 0 32 32"><path fill="#edc795" d="M16 5 19 9l5-1-1 5 4 3-4 3 1 5-5-1-3 4-3-4-5 1 1-5-4-3 4-3-1-5 5 1z"/><circle cx="16" cy="16" r="5" fill="#ae714a"/></symbol>
+        <symbol id="fx-check" viewBox="0 0 32 32"><path fill="none" stroke="#e7f2ed" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="m7 16 6 6 12-13"/></symbol>
+        <symbol id="fx-log" viewBox="0 0 32 32"><path fill="#b7784c" d="m8 14 15-8 6 10-16 9z"/><ellipse cx="10" cy="20" rx="6" ry="6" fill="#edc795"/><path fill="none" stroke="#9a653e" stroke-width="1.5" d="M10 17a3 3 0 1 0 3 3"/></symbol>
+        <symbol id="fx-shield" viewBox="0 0 32 32"><path fill="#9ed9d6" d="m16 2 11 4v10q-1 9-11 14Q6 25 5 16V6z"/><path fill="#438f91" d="M16 8v15q-6-3-6-8v-5z"/><path fill="#eef9e1" d="M15 11h2v11h-2zm-4 4h10v2H11z"/></symbol>
+<symbol id="fx-pause" viewBox="0 0 32 32"><path fill="#ecf0f0" d="M10 7h4v18h-4zm8 0h4v18h-4z"/></symbol>
+      </svg>
+      <div id="lessonStatus" hidden aria-hidden="true"><svg><use href="#fx-sun"/></svg><b>1日目</b><span>｜ 準備</span><span class="lessonWood"><svg><use href="#fx-log"/></svg><b id="lessonWoodCount"></b></span></div>
+      <section id="introCard" hidden aria-labelledby="introTitle">
+        <div class="lessonHead"><svg class="lessonFlame" aria-hidden="true"><use href="#fx-fire"/></svg><span id="introNumber">村の火を守ろう</span><div id="lessonSteps" aria-hidden="true"><i></i><i></i><i></i></div><b id="lessonCount" hidden></b></div>
+        <div class="lessonBody"><div class="lessonGlyph" aria-hidden="true"><svg><use id="lessonGlyphUse" href="#fx-tree"/></svg></div><div class="lessonCopy"><b id="introTitle"></b><p id="introHelp"></p></div></div>
+      </section>
       <div id="tacticsForecast" hidden></div><section id="journey" hidden aria-live="polite">
         <b id="journeyTitle"></b><span id="journeySub"></span>
       </section>
+      <aside id="stormCard" hidden><small id="stormCardTag"></small><strong id="stormCardTitle"></strong><span id="stormCardBody"></span></aside>
+      <aside id="ridgeLock" hidden role="status">
+        <svg viewBox="0 0 110 33" width="109" height="33" aria-hidden="true">
+          <path class="ridgeLockPath" d="M21 16H42 M68 16H87 M83 12l4 4-4 4"/>
+          <g class="ridgeLockLamp" transform="translate(1 4)"><path d="M4 25h14m-11 0 3-11m6 11-3-11M7 6h10v8H7zM5 4h14L12 0zM12 7v5m8-2 4 0M4 10H1"/></g>
+          <g class="ridgeLockTower" transform="translate(42 4)"><path d="M3 25h23M7 25l3-15m12 15-3-15M6 10V3h4v3h3V3h5v3h3V3h4v7zM7 16h15"/></g>
+          <g class="ridgeLockFoe" transform="translate(85 4)"><path d="M5 24v-9l3-4h9l4 4v9zM7 5l5-4 5 4-5 5zM19 6l3-4 4 4-4 4z"/></g>
+        </svg><span><b>東の照準灯</b><small>射程外の投石兵を援護射撃</small></span>
+      </aside>
       <div id="waypoint" hidden aria-hidden="true">◆</div>
       <div id="furnaceDirection" class="edgeCue" hidden></div><div id="raidDirection" class="edgeCue raid" hidden></div><div id="flankDirection" class="edgeCue raid" hidden></div><div id="fourthThreat" hidden></div><div id="thirdThreat" hidden></div><div id="gestureGuide" hidden aria-hidden="true"><i></i></div>
       <div id="repairStation" class="station" hidden>修理 · 木材30</div>
@@ -45,15 +69,31 @@
       </section>
       <button id="siteInspect" type="button" hidden aria-label="近くの施設の条件を見る">⌕ 条件</button><nav id="routeChoices" hidden aria-label="遠征先へ案内"></nav><small id="engineerCharge" hidden></small>
       <button id="outpostCard" hidden><b id="outpostTitle"></b><span id="outpostDetail"></span><small id="outpostRoute"></small></button>
-      <section id="dawnPanel" hidden><small id="dawnNight"></small><h2 id="dawnTitle"></h2><p id="dawnDetail"></p><button id="dawnSkip">強化を選ぶ ›</button></section>
+      <section id="dawnPanel" hidden aria-labelledby="dawnTitle">
+        <div class="dawnVignette" aria-hidden="true"></div>
+        <div class="dawnCard">
+          <div class="dawnSeal" aria-hidden="true"><svg><use href="#fx-sun"/></svg></div>
+          <small id="dawnNight"></small><h2 id="dawnTitle"></h2>
+          <div id="dawnStats" hidden>
+            <div><span id="dawnKillsLabel">倒した敵</span><b id="dawnKills"></b></div>
+            <div><span>残った建物</span><b id="dawnBuildings"></b></div>
+            <div><span>村の守り</span><b id="dawnHealth"></b></div>
+          </div>
+          <p id="dawnDetail"></p><button id="dawnSkip">次の朝へ ›</button>
+        </div>
+      </section>
       <div id="victoryMoment" hidden></div>
       <button id="victorySkip" hidden>演出をスキップ ›</button>
-      <div id="hud" class="hidden">
+      <section id="conditionHUD" hidden aria-label="炉の燃料と拠点の耐久">
+ <div id="conditionFuel" class="conditionCell" data-kind="fuel"><svg aria-hidden="true"><use href="#fx-fire"/></svg><div class="conditionFace"><span>炉の燃料</span><b><span id="conditionFuelValue">100</span><small>%</small></b></div><b id="conditionFuelLoss" class="conditionLoss" aria-live="polite"></b><div class="conditionRail" aria-hidden="true"><i></i><i></i></div><small id="conditionFuelState" class="conditionState"></small></div>
+ <div id="conditionCamp" class="conditionCell" data-kind="camp"><svg aria-hidden="true"><use href="#fx-shield"/></svg><div class="conditionFace"><span>拠点の耐久</span><b><span id="conditionCampValue">300</span><small> HP</small></b></div><b id="conditionCampLoss" class="conditionLoss" aria-live="polite"></b><div class="conditionRail" aria-hidden="true"><i></i><i></i></div><small id="conditionCampState" class="conditionState"></small></div>
+</section>
+<div id="hud" class="hidden">
         <div class="chip resource wood-chip">
-          <small>木材</small><b><i class="pict wood" aria-hidden="true"></i> <span id="wood">0</span></b>
+          <small>木材</small><b><i class="pict wood" aria-hidden="true"></i> <span id="wood">0</span><em id="woodLimit"></em></b>
         </div>
         <div class="chip resource coal-chip">
-          <small>石炭</small><b><i class="pict coal" aria-hidden="true"></i> <span id="coal">0</span></b>
+          <small>石炭</small><b><i class="pict coal" aria-hidden="true"></i> <span id="coal">0</span><em id="coalLimit"></em></b>
         </div>
         <div class="chip resource iron-chip">
           <small>鉄</small><b>⚙️ <span id="iron">0</span></b>
@@ -93,7 +133,7 @@
         <div id="objective"></div>
         <div id="miniTip"></div>
       </div>
-      <div id="combo">COMBO x<span id="comboN">2</span></div>
+      <div id="combo"><span id="comboLabel">COMBO x</span><span id="comboN">2</span></div>
       <div id="modeRow" class="hidden"></div>
       <button id="actBtn" class="hidden"></button
       ><button id="fuelBtn" class="hidden"></button>
@@ -111,17 +151,38 @@
       <div id="title" class="overlay">
         <header class="titleIdentity">
           <p class="titleTagline">小さな村の防衛サバイバル</p>
-          <h1 aria-label="こごえるな！"><span class="logoCold" aria-hidden="true"><i>こ</i><i>ご</i><i>え</i></span><span class="logoWarm" aria-hidden="true"><i>る</i><i>な</i><i>！</i></span></h1>
+          <h1 aria-label="こごえるな！"><span class="logoCold" aria-hidden="true"><i>こ</i><i>ご</i><i>え</i></span><span class="logoWarm" aria-hidden="true"><i>る</i><i>な</i><i>！</i></span><svg id="titleWordmark" viewBox="0 0 372 100" role="presentation" aria-hidden="true">
+  <defs>
+    <linearGradient id="brandFrost" x2="0" y2="1"><stop stop-color="#fffdf1"/><stop offset=".72" stop-color="#d7f2ee"/><stop offset="1" stop-color="#77b4c5"/></linearGradient>
+    <linearGradient id="brandEmber" x2="0" y2="1"><stop stop-color="#fff1c6"/><stop offset=".65" stop-color="#ffc47a"/><stop offset="1" stop-color="#df7b4f"/></linearGradient>
+    <g id="fx-brand-cold" fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M13 28Q28 23 48 29M17 58Q10 70 24 76Q38 80 53 75"/>
+      <path d="M76 25Q91 21 110 28M77 56Q69 68 81 75Q96 80 111 72M110 12l6 7m8-11 6 7"/>
+      <path d="M146 15l16 6M137 38q18-2 37-7l-35 46q19-23 27-22 6 0 4 10-2 14 15 12l8-2"/>
+    </g>
+    <g id="fx-brand-warm" fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M207 24q14-5 28-5l-38 43q16-13 26-13 18 0 16 14-3 19-23 15-11-2-8-10 4-9 15 2"/>
+      <path d="M255 29q12 1 25-6m-9-9q-5 24-18 45m37-37 12 10m-13 10q-3 18 2 28 3 12-11 11-12-1-10-10 2-11 16-7 12 4 18 12"/>
+      <path d="M349 16l-7 37m-3 20h.1"/>
+    </g>
+  </defs>
+  <g transform="translate(0 7)" stroke="#081e2b" stroke-width="16"><use href="#fx-brand-cold"/><use href="#fx-brand-warm"/></g>
+  <g stroke="#255567" stroke-width="15"><use href="#fx-brand-cold"/></g><g stroke="#754335" stroke-width="15"><use href="#fx-brand-warm"/></g>
+  <use href="#fx-brand-cold" stroke="url(#brandFrost)" stroke-width="9"/><use href="#fx-brand-warm" stroke="url(#brandEmber)" stroke-width="9"/>
+  <path d="m20 26 12-2m51 1 11-1m48 13 11-2m59-12 11-2m31 9 10-1" fill="none" stroke="#fffff3" stroke-width="2" stroke-linecap="round"/>
+  <path d="m61 14 3 5-3 4-3-4zm267 12 3 5-3 4-3-4zm23 59 3 4-3 4-3-4" fill="#ccebe6"/>
+</svg></h1>
         </header>
-        <p id="titleSceneCaption">この火から、村がはじまる。</p>
+        
         <div class="titleActions">
+          <p id="titleSceneCaption"><svg aria-hidden="true"><use href="#fx-fire"/></svg>村を守って、朝をむかえよう。</p>
           <p id="resumeDetail" hidden></p>
           <button class="btn" id="continueBtn" hidden>つづきから</button>
           <button class="btn" id="startBtn">はじめる</button>
-          <section id="newRunConfirm" hidden aria-label="新しい村を始める確認"><p>今の村の建物・資材・進行を離れ、<br>1日目から別の村をはじめます。<br>最高記録とスタミナは引き継ぎます。<br>直前の村は端末内の保管記録に残ります。</p><button id="newRunAccept">新しくはじめる</button><button id="newRunCancel">今の村に戻る</button></section>
-          <button id="dailyStart" class="btn" type="button">今日の挑戦 · 任意</button>
+          <section id="newRunConfirm" hidden aria-label="新しい村を始める確認"><p>今の村の建物・資材・進行を離れ、<br>1日目から別の村をはじめます。<br>最高記録は残ります。<br>今の村は端末に保存されます。</p><button id="newRunAccept">新しくはじめる</button><button id="newRunCancel">今の村に戻る</button></section>
+          <button id="dailyStart" class="btn" type="button">今日の挑戦</button>
           <button id="journeyStart" class="secondaryBtn" hidden></button>
-          <details id="titleChapters"><summary>土地を選ぶ・村の記録</summary><div id="stageSelect" aria-label="土地を選ぶ"></div><p id="stageDescription"></p><p id="campaignRecord" hidden></p><figure id="campAlbum" hidden><img id="campPortrait" alt="前に守り抜いた集落"><figcaption id="campAlbumText"></figcaption></figure></details>
+          <details id="titleChapters"><summary>土地と村の記録</summary><div id="stageSelect" aria-label="土地を選ぶ"></div><p id="stageDescription"></p><p id="campaignRecord" hidden></p><figure id="campAlbum" hidden><img id="campPortrait" alt="前に守り抜いた集落"><figcaption id="campAlbumText"></figcaption></figure></details>
           <p id="campaignNote"></p>
         </div>
         <p id="startupError" role="alert" hidden></p>
@@ -172,6 +233,6 @@
       </div>
     </div>
     <script src="vendor/three-0.160.0.min.js"></script>
-    <script src="dist/game.js?v=47"></script>
+    <script src="dist/game.js?v=b10-20261127"></script>
   </body>
 </html>
